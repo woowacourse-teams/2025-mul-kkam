@@ -56,7 +56,7 @@ public class NotificationService {
     @Value("${notification.secret-key}")
     private String secretKeyForNotification;
 
-    @Value("${notification.chunk-size:1000}")
+    @Value("${notification.chunk-size:2000}")
     private int chunkSize;
 
     private static final int DAY_LIMIT = 7;

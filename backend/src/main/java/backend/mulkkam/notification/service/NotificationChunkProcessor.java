@@ -22,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class NotificationChunkProcessor {
 
-    @Value("${notification.chunk-size:1000}")
+    @Value("${notification.batch-size:1000}")
     private int batchSize;
 
     private final DeviceRepository deviceRepository;
