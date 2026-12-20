@@ -16,6 +16,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class FcmClient {
 
+    /**
+     * FCM multicast 한 번에 보낼 수 있는 최대 토큰 수
+     */
+    public static final int MAX_MULTICAST_TOKENS = 500;
+
     private static final String ACTION = "action";
     private static final String DEFAULT_SOUND = "default";
     private static final int CLEAR_BADGE = 0;

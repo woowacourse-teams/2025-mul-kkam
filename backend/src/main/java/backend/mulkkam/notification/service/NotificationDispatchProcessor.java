@@ -27,8 +27,6 @@ import org.springframework.stereotype.Service;
 @Service
 public class NotificationDispatchProcessor {
 
-    static final int MULTICAST_SIZE = 500;
-
     private static final String UNKNOWN_ERROR = "UNKNOWN";
 
     private final NotificationDispatchRecorder notificationDispatchRecorder;
@@ -51,7 +49,7 @@ public class NotificationDispatchProcessor {
         long afterId = 0L;
         while (true) {
             List<DispatchTargetRow> targets = notificationDispatchTargetRepository.findSendable(
-                    dispatch.getId(), afterId, MULTICAST_SIZE
+                    dispatch.getId(), afterId, FcmClient.MAX_MULTICAST_TOKENS
             );
             if (targets.isEmpty()) {
                 break;
