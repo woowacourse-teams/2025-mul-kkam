@@ -6,6 +6,7 @@ import backend.mulkkam.common.infrastructure.fcm.dto.request.SendMessageByFcmTok
 import backend.mulkkam.common.infrastructure.fcm.dto.request.SendMessageByFcmTokensRequest;
 import backend.mulkkam.common.infrastructure.fcm.dto.request.SendMessageByFcmTopicRequest;
 import com.google.firebase.messaging.*;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -105,6 +106,32 @@ public class FcmClient {
         }
     }
 
+    /**
+     * 발송 기록 묶음을 multicast로 보내고 토큰별 결과를 돌려준다 (보낸 토큰 순서와 같음).
+     * 같은 알림이 다시 가도 기기에서 하나로 보이게 Android tag, iOS apns-collapse-id에 collapseKey를 담는다.
+     */
+    public BatchResponse sendDispatch(
+            String title,
+            String body,
+            String action,
+            DevicePlatform platform,
+            List<String> tokens,
+            String collapseKey
+    ) throws FirebaseMessagingException {
+        MulticastMessage.Builder builder = multicastMessageBuilder(title, body, action, platform)
+                .addAllTokens(tokens);
+        if (platform == DevicePlatform.IOS) {
+            builder.setApnsConfig(buildApnsConfig(title, body, collapseKey));
+        } else {
+            builder.setAndroidConfig(AndroidConfig.builder()
+                    .setNotification(AndroidNotification.builder()
+                            .setTag(collapseKey)
+                            .build())
+                    .build());
+        }
+        return firebaseMessaging.sendEachForMulticast(builder.build());
+    }
+
     private Message.Builder messageBuilder(String title, String body, String action, DevicePlatform platform) {
         Message.Builder builder = Message.builder()
 
@@ -149,6 +176,16 @@ public class FcmClient {
     }
 
     private ApnsConfig buildApnsConfig(String title, String body) {
+        return buildApnsConfigBuilder(title, body).build();
+    }
+
+    private ApnsConfig buildApnsConfig(String title, String body, String collapseKey) {
+        return buildApnsConfigBuilder(title, body)
+                .putHeader("apns-collapse-id", collapseKey)
+                .build();
+    }
+
+    private ApnsConfig.Builder buildApnsConfigBuilder(String title, String body) {
         return ApnsConfig.builder()
                 .setAps(Aps.builder()
                         .setAlert(ApsAlert.builder()
@@ -157,7 +194,6 @@ public class FcmClient {
                                 .build())
                         .setSound(DEFAULT_SOUND)
                         .setBadge(CLEAR_BADGE)
-                        .build())
-                .build();
+                        .build());
     }
 }

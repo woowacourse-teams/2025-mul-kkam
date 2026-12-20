@@ -2,6 +2,7 @@ package backend.mulkkam.device.repository;
 
 import backend.mulkkam.common.domain.DevicePlatform;
 import backend.mulkkam.device.domain.Device;
+import backend.mulkkam.device.dto.DeviceTokenRow;
 import backend.mulkkam.member.domain.Member;
 import java.util.List;
 import java.util.Optional;
@@ -20,6 +21,18 @@ public interface DeviceRepository extends JpaRepository<Device, Long> {
     void deleteByMember(Member member);
 
     void deleteByMemberIdAndDeviceUuid(Long memberId, String deviceUuid);
+
+    @Query("""
+            SELECT new backend.mulkkam.device.dto.DeviceTokenRow(d.member.id, d.token)
+            FROM Device d
+            WHERE d.member.id IN :memberIds
+              AND d.platform = :platform
+              AND d.token IS NOT NULL
+            """)
+    List<DeviceTokenRow> findAllTokenRowsByMemberIdInAndPlatform(
+            @Param("memberIds") List<Long> memberIds,
+            @Param("platform") DevicePlatform platform
+    );
 
     @Query("""
             SELECT d.token

@@ -72,6 +72,7 @@ public class NotificationService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void processReminderNotifications(LocalDateTime now) {
         NotificationMessageTemplate template = RemindNotificationMessageTemplateProvider.getRandomMessageTemplate();
+        String templateKey = RemindNotificationMessageTemplateProvider.templateKeyOf(template);
 
         Long lastId = null;
 
@@ -84,7 +85,7 @@ public class NotificationService {
 
             List<Long> memberIds = filterReminderEnabled(targets);
             if (!memberIds.isEmpty()) {
-                saveAndSendChunk(now, lastId, targets, memberIds, template);
+                saveAndRecordChunk(now, lastId, targets, memberIds, template, templateKey);
             }
 
             if (isLastChunk(targets)) {
@@ -105,15 +106,16 @@ public class NotificationService {
             .toList();
     }
 
-    private void saveAndSendChunk(
+    private void saveAndRecordChunk(
         LocalDateTime now,
         Long lastId,
         List<ReminderTargetRow> targets,
         List<Long> memberIds,
-        NotificationMessageTemplate template
+        NotificationMessageTemplate template,
+        String templateKey
     ) {
         try {
-            notificationChunkProcessor.saveAndSend(memberIds, template);
+            notificationChunkProcessor.saveAndRecordDispatch(memberIds, template, templateKey, now);
         } catch (RuntimeException e) {
             log.error("[REMINDER CHUNK FAILED] minute={}, scheduleIdRange=({}, {}], count={}",
                 now.truncatedTo(ChronoUnit.MINUTES),

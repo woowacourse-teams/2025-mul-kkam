@@ -17,6 +17,17 @@ public class RemindNotificationMessageTemplateProvider {
         return new NotificationMessageTemplate(title, body, Action.GO_HOME, NotificationType.REMIND);
     }
 
+    /**
+     * 발송 기록 묶음의 문구 키. 매분 고른 문구가 목록의 몇 번째인지로 정한다 (REMIND_1, REMIND_2 …).
+     */
+    public static String templateKeyOf(NotificationMessageTemplate template) {
+        int index = templates.indexOf(template);
+        if (index < 0) {
+            throw new IllegalArgumentException("리마인더 문구 목록에 없는 템플릿입니다.");
+        }
+        return "REMIND_" + (index + 1);
+    }
+
     public static NotificationMessageTemplate getRandomMessageTemplate() {
         int randomIdx = RandomGenerator.getDefault().nextInt(0, templates.size());
         return templates.get(randomIdx);
