@@ -20,7 +20,6 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
@@ -30,7 +29,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.data.domain.Pageable;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 class ReminderNotificationChunkFailureTest extends ServiceIntegrationTest {
@@ -72,11 +70,7 @@ class ReminderNotificationChunkFailureTest extends ServiceIntegrationTest {
                 .toList();
         reminderScheduleRepository.saveAll(schedules);
 
-        List<ReminderTargetRow> targets = reminderScheduleRepository
-                .findAllActiveTargetsBySchedule(TARGET_TIME, null, Pageable.unpaged())
-                .stream()
-                .sorted(Comparator.comparing(ReminderTargetRow::scheduleId))
-                .toList();
+        List<ReminderTargetRow> targets = fixture.expectedTargets(TARGET_TIME);
         Set<Long> failedMemberIds = new HashSet<>(targets.subList((FAILED_CHUNK - 1) * CHUNK_SIZE, FAILED_CHUNK * CHUNK_SIZE)
                 .stream()
                 .map(ReminderTargetRow::memberId)

@@ -2,6 +2,7 @@ package backend.mulkkam.member.repository;
 
 import backend.mulkkam.member.domain.Member;
 import backend.mulkkam.member.repository.dto.MemberSearchRow;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
@@ -19,6 +20,14 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
                 order by m.id
             """)
     Slice<Long> findIdsBySlice(Pageable pageable);
+
+    @Query("""
+            select m.id
+            from Member m
+            where m.id in :ids
+              and m.isReminderEnabled = true
+            """)
+    List<Long> findReminderEnabledIdsIn(@Param("ids") Collection<Long> ids);
 
     @Query("""
             select m.id

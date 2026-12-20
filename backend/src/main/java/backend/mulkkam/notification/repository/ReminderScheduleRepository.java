@@ -29,13 +29,10 @@ public interface ReminderScheduleRepository extends JpaRepository<ReminderSchedu
     @Query("""
                 SELECT new backend.mulkkam.notification.dto.ReminderTargetRow(r.id, r.member.id)
                 FROM ReminderSchedule r
-                JOIN r.member
-                WHERE HOUR(r.schedule) = HOUR(:schedule)
-                  AND MINUTE(r.schedule) = MINUTE(:schedule)
-                  AND r.member.isReminderEnabled = true
+                WHERE r.schedule = :schedule
                   AND (:lastId IS NULL OR r.id > :lastId)
             """)
-    List<ReminderTargetRow> findAllActiveTargetsBySchedule(
+    List<ReminderTargetRow> findAllTargetsBySchedule(
             @Param("schedule") LocalTime schedule,
             @Param("lastId") Long lastId,
             Pageable pageable

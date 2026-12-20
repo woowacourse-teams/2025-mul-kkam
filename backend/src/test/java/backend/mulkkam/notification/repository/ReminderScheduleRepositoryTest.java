@@ -42,29 +42,43 @@ class ReminderScheduleRepositoryTest {
         memberRepository.saveAll(List.of(enabledMember1, enabledMember2, disabledMember));
     }
 
-    @DisplayName("특정 시간(시, 분)에 해당하는 활성화된 멤버의 스케줄 ID와 멤버 ID를 조회한다")
+    @DisplayName("특정 시각의 스케줄 ID와 멤버 ID를 조회한다. 리마인더를 껐는지는 여기서 거르지 않는다")
     @Test
-    void success_findAllActiveTargetsBySchedule() {
+    void success_findAllTargetsBySchedule() {
         // given
         LocalTime targetTime = LocalTime.of(14, 30);
 
         ReminderSchedule schedule1 = createReminderSchedule(enabledMember1, targetTime);
         ReminderSchedule schedule2 = createReminderSchedule(enabledMember2, targetTime);
         ReminderSchedule schedule3 = createReminderSchedule(disabledMember, targetTime);
+        ReminderSchedule otherTime = createReminderSchedule(enabledMember1, LocalTime.of(14, 31));
 
-        reminderScheduleRepository.saveAll(List.of(schedule1, schedule2, schedule3));
+        reminderScheduleRepository.saveAll(List.of(schedule1, schedule2, schedule3, otherTime));
 
         // when
         Pageable pageable = PageRequest.of(0, 10);
-        List<ReminderTargetRow> result = reminderScheduleRepository.findAllActiveTargetsBySchedule(
+        List<ReminderTargetRow> result = reminderScheduleRepository.findAllTargetsBySchedule(
                 targetTime, null, pageable
         );
 
         // then
         assertThat(result).containsExactlyInAnyOrder(
                 new ReminderTargetRow(schedule1.getId(), enabledMember1.getId()),
-                new ReminderTargetRow(schedule2.getId(), enabledMember2.getId())
+                new ReminderTargetRow(schedule2.getId(), enabledMember2.getId()),
+                new ReminderTargetRow(schedule3.getId(), disabledMember.getId())
         );
+    }
+
+    @DisplayName("리마인더를 켠 멤버 ID만 거른다")
+    @Test
+    void success_findReminderEnabledIdsIn() {
+        // when
+        List<Long> result = memberRepository.findReminderEnabledIdsIn(List.of(
+                enabledMember1.getId(), enabledMember2.getId(), disabledMember.getId()
+        ));
+
+        // then
+        assertThat(result).containsExactlyInAnyOrder(enabledMember1.getId(), enabledMember2.getId());
     }
 
     private Member createMember(String nickname, boolean isReminderEnabled) {
