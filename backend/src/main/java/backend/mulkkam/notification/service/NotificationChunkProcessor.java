@@ -80,14 +80,9 @@ public class NotificationChunkProcessor {
         LocalDateTime sendMinute = sendTime.truncatedTo(ChronoUnit.MINUTES);
         return notificationDispatchRepository
                 .findBySendMinuteAndTemplateKeyAndPlatform(sendMinute, templateKey, platform)
-                .orElseGet(() -> notificationDispatchRepository.saveAndFlush(new NotificationDispatch(
-                        sendMinute,
-                        templateKey,
-                        platform,
-                        template.title(),
-                        template.body(),
-                        template.action()
-                )));
+                .orElseGet(() -> notificationDispatchRepository.saveAndFlush(
+                        template.toDispatch(sendMinute, templateKey, platform)
+                ));
     }
 
     private void saveNotifications(
