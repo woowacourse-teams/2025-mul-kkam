@@ -29,11 +29,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
+@TestPropertySource(properties = "notification.chunk-size=" + ReminderNotificationChunkFailureTest.CHUNK_SIZE)
 class ReminderNotificationChunkFailureTest extends ServiceIntegrationTest {
 
-    private static final int CHUNK_SIZE = 1_000;
+    static final int CHUNK_SIZE = 1_000;
     private static final int TARGET_COUNT = 10_000;
     private static final int FAILED_CHUNK = 3;
     private static final LocalTime TARGET_TIME = LocalTime.of(14, 0);
