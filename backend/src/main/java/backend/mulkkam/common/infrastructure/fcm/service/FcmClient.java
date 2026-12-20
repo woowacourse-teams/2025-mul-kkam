@@ -120,7 +120,7 @@ public class FcmClient {
     ) throws FirebaseMessagingException {
         MulticastMessage.Builder builder = multicastMessageBuilder(title, body, action, platform)
                 .addAllTokens(tokens);
-        if (platform == DevicePlatform.IOS) {
+        if (platform.isIos()) {
             builder.setApnsConfig(buildApnsConfig(title, body, collapseKey));
         } else {
             builder.setAndroidConfig(AndroidConfig.builder()

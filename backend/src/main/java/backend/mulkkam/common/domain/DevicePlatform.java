@@ -2,5 +2,9 @@ package backend.mulkkam.common.domain;
 
 public enum DevicePlatform {
     ANDROID,
-    IOS
+    IOS;
+
+    public boolean isIos() {
+        return this == IOS;
+    }
 }
