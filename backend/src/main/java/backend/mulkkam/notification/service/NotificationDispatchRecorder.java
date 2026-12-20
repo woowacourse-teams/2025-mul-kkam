@@ -1,5 +1,8 @@
 package backend.mulkkam.notification.service;
 
+import static backend.mulkkam.common.exception.errorCode.NotFoundErrorCode.NOT_FOUND_NOTIFICATION_DISPATCH;
+
+import backend.mulkkam.common.exception.CommonException;
 import backend.mulkkam.notification.domain.NotificationDispatch;
 import backend.mulkkam.notification.dto.DispatchTargetResult;
 import backend.mulkkam.notification.repository.NotificationDispatchRepository;
@@ -50,7 +53,7 @@ public class NotificationDispatchRecorder {
     @Transactional
     public NotificationDispatch finishAttempt(Long dispatchId, int retryCount, LocalDateTime now) {
         NotificationDispatch dispatch = notificationDispatchRepository.findById(dispatchId)
-                .orElseThrow(() -> new IllegalStateException("발송 기록 묶음이 없습니다. id=" + dispatchId));
+                .orElseThrow(() -> new CommonException(NOT_FOUND_NOTIFICATION_DISPATCH, "dispatchId=" + dispatchId));
         boolean exhausted = dispatch.finishAttempt(retryCount, now);
         if (exhausted) {
             notificationDispatchTargetRepository.failRemainingRetries(dispatchId);
