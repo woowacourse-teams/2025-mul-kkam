@@ -2,12 +2,14 @@ package backend.mulkkam.notification.service;
 
 import static backend.mulkkam.common.exception.errorCode.BadRequestErrorCode.INVALID_PAGE_SIZE_RANGE;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
+import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -31,7 +33,6 @@ import backend.mulkkam.notification.dto.request.ReadNotificationsRequest;
 import backend.mulkkam.notification.dto.response.GetUnreadNotificationsCountResponse;
 import backend.mulkkam.notification.dto.response.NotificationResponse;
 import backend.mulkkam.notification.dto.response.ReadNotificationsResponse;
-import backend.mulkkam.notification.repository.NotificationBatchRepository;
 import backend.mulkkam.notification.repository.NotificationRepository;
 import backend.mulkkam.notification.repository.ReminderScheduleRepository;
 import backend.mulkkam.support.fixture.member.MemberFixtureBuilder;
@@ -54,6 +55,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -75,7 +77,7 @@ class NotificationServiceUnitTest {
     private ApplicationEventPublisher publisher;
 
     @Mock
-    private NotificationBatchRepository notificationBatchRepository;
+    private NotificationChunkProcessor notificationChunkProcessor;
 
     @Mock
     private ReminderScheduleRepository reminderScheduleRepository;
@@ -362,58 +364,32 @@ class NotificationServiceUnitTest {
     @Nested
     class ProcessReminderNotifications {
 
-        @DisplayName("스케줄에 해당하는 멤버들에게 알림을 저장하고 FCM 이벤트를 발행한다")
+        @DisplayName("스케줄에 해당하는 멤버 ID로 청크를 저장·전송한다")
         @Test
         void success_whenSchedulesExist() {
             // given
             LocalDateTime now = LocalDateTime.of(2025, 1, 15, 14, 30);
-
-            Long member1Id = 1L;
-            Long member2Id = 2L;
-            List<Long> memberIds = List.of(member1Id, member2Id);
-
-            String token1 = "fcm-token-1";
-            String token2 = "fcm-token-2";
-            List<String> tokens = List.of(token1, token2);
 
             when(reminderScheduleRepository.findAllActiveTargetsBySchedule(
                     eq(now.toLocalTime()),
                     isNull(),
                     any(Pageable.class)
             )).thenReturn(List.of(
-                    new ReminderTargetRow(10L, member1Id),
-                    new ReminderTargetRow(20L, member2Id)
+                    new ReminderTargetRow(10L, 1L),
+                    new ReminderTargetRow(20L, 2L)
             ));
-
-            when(deviceRepository.findAllTokenByMemberIdInAndPlatform(memberIds, DevicePlatform.ANDROID))
-                    .thenReturn(tokens);
-            when(deviceRepository.findAllTokenByMemberIdInAndPlatform(memberIds, DevicePlatform.IOS))
-                    .thenReturn(List.of());
 
             // when
             notificationService.processReminderNotifications(now);
 
             // then
-            verify(notificationBatchRepository).batchInsert(
-                    argThat(dtos -> dtos.size() == 2 &&
-                            dtos.stream()
-                                    .allMatch(dto -> dto.notificationType() == NotificationType.REMIND)
-                    ),
-                    eq(1000)
-            );
-
-            verify(deviceRepository).findAllTokenByMemberIdInAndPlatform(memberIds, DevicePlatform.ANDROID);
-            verify(deviceRepository).findAllTokenByMemberIdInAndPlatform(memberIds, DevicePlatform.IOS);
-
-            verify(publisher).publishEvent(
-                    argThat((SendMessageByFcmTokensRequest event) ->
-                            event.allTokens().containsAll(tokens)
-                                    && event.platform() == DevicePlatform.ANDROID
-                    )
+            verify(notificationChunkProcessor).saveAndSend(
+                    eq(List.of(1L, 2L)),
+                    argThat(template -> template.type() == NotificationType.REMIND)
             );
         }
 
-        @DisplayName("스케줄이 비어있으면 알림을 저장하지 않고 FCM 이벤트도 발행하지 않는다")
+        @DisplayName("스케줄이 비어있으면 청크를 처리하지 않는다")
         @Test
         void success_whenEmptySchedules() {
             // given
@@ -429,18 +405,14 @@ class NotificationServiceUnitTest {
             notificationService.processReminderNotifications(now);
 
             // then
-            verify(notificationBatchRepository, never()).batchInsert(anyList(), eq(1000));
-            verify(publisher, never()).publishEvent(any());
+            verify(notificationChunkProcessor, never()).saveAndSend(anyList(), any());
         }
 
-        @DisplayName("멤버의 디바이스가 없어도 알림은 저장된다")
+        @DisplayName("청크 저장이 실패하면 그 청크만 건너뛰고 다음 청크를 처리한다")
         @Test
-        void success_whenMemberHasNoDevices() {
+        void success_skipsFailedChunk() {
             // given
-            Long member1Id = 1L;
-            Long member2Id = 2L;
-            List<Long> memberIds = List.of(member1Id, member2Id);
-
+            ReflectionTestUtils.setField(notificationService, "chunkSize", 2);
             LocalDateTime now = LocalDateTime.of(2025, 1, 15, 14, 0);
 
             when(reminderScheduleRepository.findAllActiveTargetsBySchedule(
@@ -448,29 +420,42 @@ class NotificationServiceUnitTest {
                     isNull(),
                     any(Pageable.class)
             )).thenReturn(List.of(
-                    new ReminderTargetRow(10L, member1Id),
-                    new ReminderTargetRow(20L, member2Id)
+                    new ReminderTargetRow(10L, 1L),
+                    new ReminderTargetRow(20L, 2L)
             ));
-
-            when(deviceRepository.findAllTokenByMemberIdInAndPlatform(memberIds, DevicePlatform.ANDROID))
-                    .thenReturn(List.of());
-            when(deviceRepository.findAllTokenByMemberIdInAndPlatform(memberIds, DevicePlatform.IOS))
-                    .thenReturn(List.of());
+            when(reminderScheduleRepository.findAllActiveTargetsBySchedule(
+                    eq(now.toLocalTime()),
+                    eq(20L),
+                    any(Pageable.class)
+            )).thenReturn(List.of(
+                    new ReminderTargetRow(30L, 3L)
+            ));
+            doThrow(new DataAccessResourceFailureException("저장 실패"))
+                    .when(notificationChunkProcessor).saveAndSend(eq(List.of(1L, 2L)), any());
 
             // when
             notificationService.processReminderNotifications(now);
 
             // then
-            verify(notificationBatchRepository).batchInsert(
-                    argThat(dtos -> dtos.size() == 2 &&
-                            dtos.stream()
-                                    .allMatch(dto -> dto.notificationType() == NotificationType.REMIND)
-                    ),
-                    eq(1000)
-            );
+            verify(notificationChunkProcessor).saveAndSend(eq(List.of(3L)), any());
+        }
 
-            // 2. FCM 이벤트 발행 검증
-            verify(publisher, never()).publishEvent(any());
+        @DisplayName("대상 조회가 실패하면 그 분의 처리를 멈춘다")
+        @Test
+        void error_whenReadFails() {
+            // given
+            LocalDateTime now = LocalDateTime.of(2025, 1, 15, 14, 0);
+
+            when(reminderScheduleRepository.findAllActiveTargetsBySchedule(
+                    eq(now.toLocalTime()),
+                    isNull(),
+                    any(Pageable.class)
+            )).thenThrow(new DataAccessResourceFailureException("조회 실패"));
+
+            // when & then
+            assertThatThrownBy(() -> notificationService.processReminderNotifications(now))
+                    .isInstanceOf(DataAccessResourceFailureException.class);
+            verify(notificationChunkProcessor, never()).saveAndSend(anyList(), any());
         }
     }
 }
