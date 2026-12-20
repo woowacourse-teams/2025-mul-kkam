@@ -1,0 +1,19 @@
+spring:
+  datasource:
+    url: ${PERF_DATASOURCE_URL:jdbc:mysql://mysql:3306/mulkkam?rewriteBatchedStatements=true}
+    username: root
+    password: perf
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration/common, classpath:db/migration/mysql
+  main:
+    web-application-type: none
+
+notification:
+  secret-key: perf
