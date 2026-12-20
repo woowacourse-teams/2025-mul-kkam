@@ -1,6 +1,7 @@
 package backend.mulkkam.notification.service;
 
 import backend.mulkkam.common.exception.errorCode.FirebaseErrorCode;
+import backend.mulkkam.common.infrastructure.fcm.dto.request.SendDispatchByFcmTokensRequest;
 import backend.mulkkam.common.infrastructure.fcm.service.FcmClient;
 import backend.mulkkam.notification.domain.DispatchTargetStatus;
 import backend.mulkkam.notification.domain.NotificationDispatch;
@@ -69,14 +70,7 @@ public class NotificationDispatchProcessor {
     private List<DispatchTargetResult> send(NotificationDispatch dispatch, List<DispatchTargetRow> targets) {
         List<String> tokens = targets.stream().map(DispatchTargetRow::token).toList();
         try {
-            BatchResponse response = fcmClient.sendDispatch(
-                    dispatch.getTitle(),
-                    dispatch.getBody(),
-                    dispatch.getAction().name(),
-                    dispatch.getPlatform(),
-                    tokens,
-                    dispatch.collapseKey()
-            );
+            BatchResponse response = fcmClient.sendDispatch(new SendDispatchByFcmTokensRequest(dispatch, tokens));
             return toResults(targets, response.getResponses());
         } catch (FirebaseMessagingException e) {
             // 묶음 요청 자체가 실패하면 이번에 보낸 기기 전부에 같은 결과를 남긴다

@@ -2,11 +2,11 @@ package backend.mulkkam.common.infrastructure.fcm.service;
 
 import backend.mulkkam.common.domain.DevicePlatform;
 import backend.mulkkam.common.exception.AlarmException;
+import backend.mulkkam.common.infrastructure.fcm.dto.request.SendDispatchByFcmTokensRequest;
 import backend.mulkkam.common.infrastructure.fcm.dto.request.SendMessageByFcmTokenRequest;
 import backend.mulkkam.common.infrastructure.fcm.dto.request.SendMessageByFcmTokensRequest;
 import backend.mulkkam.common.infrastructure.fcm.dto.request.SendMessageByFcmTopicRequest;
 import com.google.firebase.messaging.*;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -116,22 +116,20 @@ public class FcmClient {
      * 발송 기록 묶음을 multicast로 보내고 토큰별 결과를 돌려준다 (보낸 토큰 순서와 같음).
      * 같은 알림이 다시 가도 기기에서 하나로 보이게 Android tag, iOS apns-collapse-id에 collapseKey를 담는다.
      */
-    public BatchResponse sendDispatch(
-            String title,
-            String body,
-            String action,
-            DevicePlatform platform,
-            List<String> tokens,
-            String collapseKey
-    ) throws FirebaseMessagingException {
-        MulticastMessage.Builder builder = multicastMessageBuilder(title, body, action, platform)
-                .addAllTokens(tokens);
-        if (platform.isIos()) {
-            builder.setApnsConfig(buildApnsConfig(title, body, collapseKey));
+    public BatchResponse sendDispatch(SendDispatchByFcmTokensRequest request) throws FirebaseMessagingException {
+        MulticastMessage.Builder builder = multicastMessageBuilder(
+                request.title(),
+                request.body(),
+                request.action().name(),
+                request.platform()
+        )
+                .addAllTokens(request.tokens());
+        if (request.platform().isIos()) {
+            builder.setApnsConfig(buildApnsConfig(request.title(), request.body(), request.collapseKey()));
         } else {
             builder.setAndroidConfig(AndroidConfig.builder()
                     .setNotification(AndroidNotification.builder()
-                            .setTag(collapseKey)
+                            .setTag(request.collapseKey())
                             .build())
                     .build());
         }

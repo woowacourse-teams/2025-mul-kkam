@@ -2,9 +2,7 @@ package backend.mulkkam.notification.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -13,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import backend.mulkkam.common.domain.DevicePlatform;
 import backend.mulkkam.common.infrastructure.fcm.domain.Action;
+import backend.mulkkam.common.infrastructure.fcm.dto.request.SendDispatchByFcmTokensRequest;
 import backend.mulkkam.common.infrastructure.fcm.service.FcmClient;
 import backend.mulkkam.device.dto.DeviceTokenRow;
 import backend.mulkkam.member.domain.Member;
@@ -86,10 +85,10 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
         NotificationDispatch done = reload(dispatch);
         assertThat(done.getStatus()).isEqualTo(DispatchStatus.DONE);
         assertThat(done.getAttemptCount()).isEqualTo(1);
-        verify(fcmClient).sendDispatch(
-                eq("물 마실 시간!"), anyString(), eq("GO_HOME"), eq(DevicePlatform.ANDROID),
-                eq(List.of("a", "b", "c")), eq("202612201400-REMIND_1")
-        );
+        verify(fcmClient).sendDispatch(new SendDispatchByFcmTokensRequest(
+                "물 마실 시간!", "지금 이 순간…", Action.GO_HOME, DevicePlatform.ANDROID,
+                List.of("a", "b", "c"), "202612201400-REMIND_1"
+        ));
     }
 
     @DisplayName("재시도할 수 있는 오류(UNAVAILABLE)는 RETRY로 남고 2초 뒤 같은 묶음에서 그 기기에만 다시 보낸다")
@@ -117,9 +116,9 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
         notificationDispatchProcessor.processDue(waiting.getNextAttemptAt());
 
         // then
-        ArgumentCaptor<List<String>> tokens = ArgumentCaptor.forClass(List.class);
-        verify(fcmClient, times(2)).sendDispatch(anyString(), anyString(), anyString(), any(), tokens.capture(), anyString());
-        assertThat(tokens.getAllValues().get(1)).containsExactly("b");
+        ArgumentCaptor<SendDispatchByFcmTokensRequest> requests = ArgumentCaptor.forClass(SendDispatchByFcmTokensRequest.class);
+        verify(fcmClient, times(2)).sendDispatch(requests.capture());
+        assertThat(requests.getAllValues().get(1).tokens()).containsExactly("b");
         assertThat(statusOf("a", "b", "c")).containsOnly("SENT");
         assertThat(reload(dispatch).getStatus()).isEqualTo(DispatchStatus.DONE);
     }
@@ -151,7 +150,7 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
         NotificationDispatch done = reload(dispatch);
         assertThat(done.getStatus()).isEqualTo(DispatchStatus.DONE);
         assertThat(done.getAttemptCount()).isEqualTo(4);
-        verify(fcmClient, times(4)).sendDispatch(anyString(), anyString(), anyString(), any(), anyList(), anyString());
+        verify(fcmClient, times(4)).sendDispatch(any());
     }
 
     @DisplayName("재시도해도 결과가 같은 오류(UNREGISTERED)는 바로 FAIL로 남기고 다시 보내지 않는다")
@@ -182,9 +181,9 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
         notificationDispatchProcessor.processDue(SEND_MINUTE);
 
         // then
-        ArgumentCaptor<List<String>> tokens = ArgumentCaptor.forClass(List.class);
-        verify(fcmClient, times(3)).sendDispatch(anyString(), anyString(), anyString(), any(), tokens.capture(), anyString());
-        assertThat(tokens.getAllValues()).extracting(List::size).containsExactly(500, 500, 200);
+        ArgumentCaptor<SendDispatchByFcmTokensRequest> requests = ArgumentCaptor.forClass(SendDispatchByFcmTokensRequest.class);
+        verify(fcmClient, times(3)).sendDispatch(requests.capture());
+        assertThat(requests.getAllValues()).extracting(request -> request.tokens().size()).containsExactly(500, 500, 200);
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM notification_dispatch_target WHERE status = 'SENT'", Integer.class)).isEqualTo(1_200);
     }
@@ -220,7 +219,7 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
         notificationDispatchProcessor.processDue(SEND_MINUTE.minusSeconds(1));
 
         // then
-        verify(fcmClient, never()).sendDispatch(anyString(), anyString(), anyString(), any(), anyList(), anyString());
+        verify(fcmClient, never()).sendDispatch(any());
         assertThat(statusOf("a")).containsOnly("READY");
     }
 
@@ -241,14 +240,13 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
      * 지정한 토큰만 그 오류로 실패하고 나머지는 성공하는 응답 (보낸 토큰 순서대로)
      */
     private void respondWith(Map<String, MessagingErrorCode> failures) throws Exception {
-        when(fcmClient.sendDispatch(anyString(), anyString(), anyString(), any(), anyList(), anyString()))
-                .thenAnswer(invocation -> {
-                    List<String> tokens = invocation.getArgument(4);
-                    List<SendResponse> responses = tokens.stream().map(token -> response(failures.get(token))).toList();
-                    BatchResponse batchResponse = mock(BatchResponse.class);
-                    when(batchResponse.getResponses()).thenReturn(responses);
-                    return batchResponse;
-                });
+        doAnswer(invocation -> {
+            List<String> tokens = invocation.<SendDispatchByFcmTokensRequest>getArgument(0).tokens();
+            List<SendResponse> responses = tokens.stream().map(token -> response(failures.get(token))).toList();
+            BatchResponse batchResponse = mock(BatchResponse.class);
+            when(batchResponse.getResponses()).thenReturn(responses);
+            return batchResponse;
+        }).when(fcmClient).sendDispatch(any());
     }
 
     private SendResponse response(MessagingErrorCode errorCode) {
