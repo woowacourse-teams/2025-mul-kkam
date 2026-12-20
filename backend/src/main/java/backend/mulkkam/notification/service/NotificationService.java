@@ -21,6 +21,7 @@ import backend.mulkkam.notification.domain.NotificationType;
 import backend.mulkkam.notification.dto.NotificationInsertDto;
 import backend.mulkkam.notification.dto.NotificationMessageTemplate;
 import backend.mulkkam.notification.dto.ReadNotificationRow;
+import backend.mulkkam.notification.dto.ReminderTargetRow;
 import backend.mulkkam.notification.dto.request.MaintenanceNotificationRequest;
 import backend.mulkkam.notification.dto.request.ReadNotificationsRequest;
 import backend.mulkkam.notification.dto.response.GetNotificationResponse;
@@ -51,8 +52,10 @@ public class NotificationService {
     @Value("${notification.secret-key}")
     private String secretKeyForNotification;
 
+    @Value("${notification.chunk-size:1000}")
+    private int chunkSize;
+
     private static final int DAY_LIMIT = 7;
-    private static final int CHUNK_SIZE = 1_000;
 
     private final SuggestionNotificationService suggestionNotificationService;
     private final DeviceRepository deviceRepository;
@@ -69,32 +72,35 @@ public class NotificationService {
         Long lastId = null;
 
         while (true) {
-            List<Long> memberIds = getMemberIdsForSendingNotification(now, lastId);
+            List<ReminderTargetRow> targets = getTargetsForSendingNotification(now, lastId);
 
-            if (memberIds.isEmpty()) {
+            if (targets.isEmpty()) {
                 break;
             }
 
+            List<Long> memberIds = targets.stream()
+                .map(ReminderTargetRow::memberId)
+                .toList();
             saveAndSendNotifications(memberIds, template);
 
-            if (isLastChunk(memberIds)) {
+            if (isLastChunk(targets)) {
                 break;
             }
 
-            lastId = memberIds.getLast();
+            lastId = targets.getLast().scheduleId();
         }
     }
 
-    private List<Long> getMemberIdsForSendingNotification(LocalDateTime now, Long lastId) {
+    private List<ReminderTargetRow> getTargetsForSendingNotification(LocalDateTime now, Long lastId) {
         return ChunkReader.readChunk(
             (id, pageable) -> reminderScheduleRepository
-                .findAllActiveMemberIdsBySchedule(
+                .findAllActiveTargetsBySchedule(
                     now.toLocalTime(),
                     id,
                     pageable
                 ),
             lastId,
-            CHUNK_SIZE
+            chunkSize
         );
     }
 
@@ -210,7 +216,7 @@ public class NotificationService {
         return ChunkReader.readChunk(
             memberRepository::findIdsAfter,
             lastId,
-            CHUNK_SIZE
+            chunkSize
         );
     }
 
@@ -300,7 +306,7 @@ public class NotificationService {
         List<NotificationInsertDto> notificationInsertDtos = memberIds.stream()
             .map(memberId -> new NotificationInsertDto(template, memberId))
             .toList();
-        notificationBatchRepository.batchInsert(notificationInsertDtos, CHUNK_SIZE);
+        notificationBatchRepository.batchInsert(notificationInsertDtos, chunkSize);
     }
 
     private void sendNotifications(
@@ -324,8 +330,8 @@ public class NotificationService {
         return tokensByPlatform;
     }
 
-    private boolean isLastChunk(List<Long> memberIds) {
-        return memberIds.size() < CHUNK_SIZE;
+    private boolean isLastChunk(List<?> chunk) {
+        return chunk.size() < chunkSize;
     }
 
     private Notification getNotification(Long id) {
