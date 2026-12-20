@@ -1,12 +1,12 @@
 package backend.mulkkam.notification.service;
 
+import backend.mulkkam.common.exception.errorCode.FirebaseErrorCode;
 import backend.mulkkam.common.infrastructure.fcm.service.FcmClient;
 import backend.mulkkam.notification.domain.DispatchTargetStatus;
 import backend.mulkkam.notification.domain.NotificationDispatch;
 import backend.mulkkam.notification.dto.DispatchTargetResult;
 import backend.mulkkam.notification.dto.DispatchTargetRow;
 import backend.mulkkam.notification.repository.NotificationDispatchTargetRepository;
-import com.google.firebase.ErrorCode;
 import com.google.firebase.messaging.BatchResponse;
 import com.google.firebase.messaging.FirebaseMessagingException;
 import com.google.firebase.messaging.MessagingErrorCode;
@@ -14,7 +14,6 @@ import com.google.firebase.messaging.SendResponse;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -29,17 +28,6 @@ import org.springframework.stereotype.Service;
 public class NotificationDispatchProcessor {
 
     static final int MULTICAST_SIZE = 500;
-
-    private static final Set<MessagingErrorCode> RETRYABLE_MESSAGING_ERRORS = Set.of(
-            MessagingErrorCode.UNAVAILABLE,
-            MessagingErrorCode.INTERNAL,
-            MessagingErrorCode.QUOTA_EXCEEDED
-    );
-    private static final Set<ErrorCode> RETRYABLE_ERRORS = Set.of(
-            ErrorCode.UNAVAILABLE,
-            ErrorCode.INTERNAL,
-            ErrorCode.RESOURCE_EXHAUSTED
-    );
 
     private final NotificationDispatchRecorder notificationDispatchRecorder;
     private final NotificationDispatchTargetRepository notificationDispatchTargetRepository;
@@ -119,18 +107,8 @@ public class NotificationDispatchProcessor {
     }
 
     private DispatchTargetResult failure(DispatchTargetRow target, FirebaseMessagingException e) {
-        DispatchTargetStatus status = isRetryable(e) ? DispatchTargetStatus.RETRY : DispatchTargetStatus.FAIL;
+        DispatchTargetStatus status = FirebaseErrorCode.isRetryable(e) ? DispatchTargetStatus.RETRY : DispatchTargetStatus.FAIL;
         return new DispatchTargetResult(target.id(), status, errorName(e));
-    }
-
-    /**
-     * FCM 전용 오류 코드가 없는 실패(네트워크, 상세 없는 HTTP 오류)는 플랫폼 공통 오류 코드로 판단한다.
-     */
-    private boolean isRetryable(FirebaseMessagingException e) {
-        if (e.getMessagingErrorCode() != null) {
-            return RETRYABLE_MESSAGING_ERRORS.contains(e.getMessagingErrorCode());
-        }
-        return RETRYABLE_ERRORS.contains(e.getErrorCode());
     }
 
     private String errorName(FirebaseMessagingException e) {
