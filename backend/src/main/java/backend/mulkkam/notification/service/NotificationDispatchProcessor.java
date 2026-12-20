@@ -56,7 +56,7 @@ public class NotificationDispatchProcessor {
             }
             List<DispatchTargetResult> results = send(dispatch, targets);
             notificationDispatchRecorder.recordResults(results, LocalDateTime.now());
-            retryCount += (int) results.stream().filter(result -> result.status() == DispatchTargetStatus.RETRY).count();
+            retryCount += (int) results.stream().filter(result -> result.status().isRetry()).count();
             afterId = targets.getLast().id();
         }
         NotificationDispatch finished = notificationDispatchRecorder.finishAttempt(

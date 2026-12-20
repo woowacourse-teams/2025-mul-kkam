@@ -8,6 +8,8 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
@@ -52,17 +54,24 @@ public class NotificationDispatchTargetRepository {
      * 아직 받지 않은 기기(READY, RETRY)를 ID 순으로 limit개씩.
      */
     public List<DispatchTargetRow> findSendable(Long dispatchId, Long afterId, int limit) {
+        List<String> sendable = DispatchTargetStatus.SENDABLE.stream().map(Enum::name).toList();
+        String placeholders = String.join(", ", Collections.nCopies(sendable.size(), "?"));
+        List<Object> args = new ArrayList<>();
+        args.add(dispatchId);
+        args.addAll(sendable);
+        args.add(afterId);
+        args.add(limit);
         return jdbcTemplate.query("""
                         SELECT id, token
                         FROM notification_dispatch_target
                         WHERE dispatch_id = ?
-                          AND status IN ('READY', 'RETRY')
+                          AND status IN (%s)
                           AND id > ?
                         ORDER BY id
                         LIMIT ?
-                        """,
+                        """.formatted(placeholders),
                 (rs, rowNum) -> new DispatchTargetRow(rs.getLong("id"), rs.getString("token")),
-                dispatchId, afterId, limit
+                args.toArray()
         );
     }
 
@@ -78,7 +87,7 @@ public class NotificationDispatchTargetRepository {
                     public void setValues(PreparedStatement ps, int i) throws SQLException {
                         DispatchTargetResult result = results.get(i);
                         ps.setString(1, result.status().name());
-                        ps.setTimestamp(2, result.status() == DispatchTargetStatus.SENT ? timestamp : null);
+                        ps.setTimestamp(2, result.status().isSent() ? timestamp : null);
                         ps.setTimestamp(3, timestamp);
                         ps.setString(4, result.error());
                         ps.setLong(5, result.id());
@@ -96,8 +105,8 @@ public class NotificationDispatchTargetRepository {
      */
     public int failRemainingRetries(Long dispatchId) {
         return jdbcTemplate.update(
-                "UPDATE notification_dispatch_target SET status = 'FAIL' WHERE dispatch_id = ? AND status = 'RETRY'",
-                dispatchId
+                "UPDATE notification_dispatch_target SET status = ? WHERE dispatch_id = ? AND status = ?",
+                DispatchTargetStatus.FAIL.name(), dispatchId, DispatchTargetStatus.RETRY.name()
         );
     }
 }
