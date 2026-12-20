@@ -18,7 +18,6 @@ import backend.mulkkam.member.domain.Member;
 import backend.mulkkam.member.repository.MemberRepository;
 import backend.mulkkam.notification.domain.Notification;
 import backend.mulkkam.notification.domain.NotificationType;
-import backend.mulkkam.notification.dto.NotificationInsertDto;
 import backend.mulkkam.notification.dto.NotificationMessageTemplate;
 import backend.mulkkam.notification.dto.ReadNotificationRow;
 import backend.mulkkam.notification.dto.ReminderTargetRow;
@@ -29,21 +28,24 @@ import backend.mulkkam.notification.dto.response.GetSuggestionNotificationRespon
 import backend.mulkkam.notification.dto.response.GetUnreadNotificationsCountResponse;
 import backend.mulkkam.notification.dto.response.NotificationResponse;
 import backend.mulkkam.notification.dto.response.ReadNotificationsResponse;
-import backend.mulkkam.notification.repository.NotificationBatchRepository;
 import backend.mulkkam.notification.repository.NotificationRepository;
 import backend.mulkkam.notification.repository.ReminderScheduleRepository;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Transactional(readOnly = true)
 @RequiredArgsConstructor
 @Service
@@ -60,12 +62,12 @@ public class NotificationService {
     private final SuggestionNotificationService suggestionNotificationService;
     private final DeviceRepository deviceRepository;
     private final NotificationRepository notificationRepository;
-    private final NotificationBatchRepository notificationBatchRepository;
+    private final NotificationChunkProcessor notificationChunkProcessor;
     private final ReminderScheduleRepository reminderScheduleRepository;
     private final MemberRepository memberRepository;
     private final ApplicationEventPublisher publisher;
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void processReminderNotifications(LocalDateTime now) {
         NotificationMessageTemplate template = RemindNotificationMessageTemplateProvider.getRandomMessageTemplate();
 
@@ -81,13 +83,33 @@ public class NotificationService {
             List<Long> memberIds = targets.stream()
                 .map(ReminderTargetRow::memberId)
                 .toList();
-            saveAndSendNotifications(memberIds, template);
+            saveAndSendChunk(now, lastId, targets, memberIds, template);
 
             if (isLastChunk(targets)) {
                 break;
             }
 
             lastId = targets.getLast().scheduleId();
+        }
+    }
+
+    private void saveAndSendChunk(
+        LocalDateTime now,
+        Long lastId,
+        List<ReminderTargetRow> targets,
+        List<Long> memberIds,
+        NotificationMessageTemplate template
+    ) {
+        try {
+            notificationChunkProcessor.saveAndSend(memberIds, template);
+        } catch (RuntimeException e) {
+            log.error("[REMINDER CHUNK FAILED] minute={}, scheduleIdRange=({}, {}], count={}",
+                now.truncatedTo(ChronoUnit.MINUTES),
+                lastId,
+                targets.getLast().scheduleId(),
+                targets.size(),
+                e
+            );
         }
     }
 
@@ -202,7 +224,7 @@ public class NotificationService {
                 break;
             }
 
-            saveAndSendNotifications(memberIds, template);
+            notificationChunkProcessor.saveAndSend(memberIds, template);
 
             if (isLastChunk(memberIds)) {
                 break;
@@ -289,45 +311,6 @@ public class NotificationService {
                 .collect(Collectors.groupingBy(Device::getPlatform,
                         () -> new EnumMap<>(DevicePlatform.class),
                         Collectors.mapping(Device::getToken, Collectors.toList())));
-    }
-
-    private void saveAndSendNotifications(
-        List<Long> memberIds,
-        NotificationMessageTemplate template
-    ) {
-        savedNotifications(memberIds, template);
-        sendNotifications(memberIds, template);
-    }
-
-    private void savedNotifications(
-        List<Long> memberIds,
-        NotificationMessageTemplate template
-    ) {
-        List<NotificationInsertDto> notificationInsertDtos = memberIds.stream()
-            .map(memberId -> new NotificationInsertDto(template, memberId))
-            .toList();
-        notificationBatchRepository.batchInsert(notificationInsertDtos, chunkSize);
-    }
-
-    private void sendNotifications(
-            List<Long> memberIds,
-            NotificationMessageTemplate template
-    ) {
-        Map<DevicePlatform, List<String>> tokensByPlatform = readDeviceTokensByPlatform(memberIds);
-        tokensByPlatform.forEach((platform, tokens) ->
-                publisher.publishEvent(template.toSendMessageByFcmTokensRequest(tokens, platform))
-        );
-    }
-
-    private Map<DevicePlatform, List<String>> readDeviceTokensByPlatform(List<Long> memberIds) {
-        Map<DevicePlatform, List<String>> tokensByPlatform = new EnumMap<>(DevicePlatform.class);
-        for (DevicePlatform platform : DevicePlatform.values()) {
-            List<String> tokens = deviceRepository.findAllTokenByMemberIdInAndPlatform(memberIds, platform);
-            if (!tokens.isEmpty()) {
-                tokensByPlatform.put(platform, tokens);
-            }
-        }
-        return tokensByPlatform;
     }
 
     private boolean isLastChunk(List<?> chunk) {

@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional(readOnly = true)
@@ -33,14 +34,14 @@ public class ReminderScheduleService {
     private final MemberRepository memberRepository;
     private final NotificationService notificationService;
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @Scheduled(cron = MINUTELY_CRON)
     public void scheduleReminderNotification() {
         LocalDateTime now = LocalDateTime.now();
         executeReminderNotification(now);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void executeReminderNotification(LocalDateTime now) {
         notificationService.processReminderNotifications(now);
     }
