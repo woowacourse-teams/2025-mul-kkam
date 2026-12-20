@@ -20,6 +20,7 @@ import backend.mulkkam.notification.domain.Notification;
 import backend.mulkkam.notification.domain.NotificationType;
 import backend.mulkkam.notification.dto.NotificationMessageTemplate;
 import backend.mulkkam.notification.dto.ReadNotificationRow;
+import backend.mulkkam.notification.dto.ReminderMessage;
 import backend.mulkkam.notification.dto.ReminderTargetRow;
 import backend.mulkkam.notification.dto.request.MaintenanceNotificationRequest;
 import backend.mulkkam.notification.dto.request.ReadNotificationsRequest;
@@ -71,8 +72,7 @@ public class NotificationService {
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void processReminderNotifications(LocalDateTime now) {
-        NotificationMessageTemplate template = RemindNotificationMessageTemplateProvider.getRandomMessageTemplate();
-        String templateKey = RemindNotificationMessageTemplateProvider.templateKeyOf(template);
+        ReminderMessage message = RemindNotificationMessageTemplateProvider.getRandomReminderMessage();
 
         Long lastId = null;
 
@@ -85,7 +85,7 @@ public class NotificationService {
 
             List<Long> memberIds = filterReminderEnabled(targets);
             if (!memberIds.isEmpty()) {
-                saveAndRecordChunk(now, lastId, targets, memberIds, template, templateKey);
+                saveAndRecordChunk(now, lastId, targets, memberIds, message);
             }
 
             if (isLastChunk(targets)) {
@@ -111,11 +111,10 @@ public class NotificationService {
         Long lastId,
         List<ReminderTargetRow> targets,
         List<Long> memberIds,
-        NotificationMessageTemplate template,
-        String templateKey
+        ReminderMessage message
     ) {
         try {
-            notificationChunkProcessor.saveAndRecordDispatch(memberIds, template, templateKey, now);
+            notificationChunkProcessor.saveAndRecordDispatch(memberIds, message, now);
         } catch (RuntimeException e) {
             log.error("[REMINDER CHUNK FAILED] minute={}, scheduleIdRange=({}, {}], count={}",
                 now.truncatedTo(ChronoUnit.MINUTES),

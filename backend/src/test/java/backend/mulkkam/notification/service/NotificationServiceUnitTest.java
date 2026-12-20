@@ -391,8 +391,8 @@ class NotificationServiceUnitTest {
             // then
             verify(notificationChunkProcessor).saveAndRecordDispatch(
                     eq(List.of(1L, 2L)),
-                    argThat(template -> template.type() == NotificationType.REMIND),
-                    eq("REMIND_1"),
+                    argThat(message -> message.template().type() == NotificationType.REMIND
+                            && message.templateKey().equals("REMIND_1")),
                     eq(now)
             );
             verify(publisher, never()).publishEvent(any());
@@ -424,7 +424,7 @@ class NotificationServiceUnitTest {
             notificationService.processReminderNotifications(now);
 
             // then
-            verify(notificationChunkProcessor).saveAndRecordDispatch(eq(List.of(2L)), any(), any(), any());
+            verify(notificationChunkProcessor).saveAndRecordDispatch(eq(List.of(2L)), any(), any());
         }
 
         @DisplayName("청크의 멤버가 모두 리마인더를 껐으면 저장·전송하지 않는다")
@@ -444,7 +444,7 @@ class NotificationServiceUnitTest {
             notificationService.processReminderNotifications(now);
 
             // then
-            verify(notificationChunkProcessor, never()).saveAndRecordDispatch(anyList(), any(), any(), any());
+            verify(notificationChunkProcessor, never()).saveAndRecordDispatch(anyList(), any(), any());
         }
 
         @DisplayName("초 단위가 있는 시각으로 실행해도 분 단위로 잘라 조회한다")
@@ -482,7 +482,7 @@ class NotificationServiceUnitTest {
             notificationService.processReminderNotifications(now);
 
             // then
-            verify(notificationChunkProcessor, never()).saveAndRecordDispatch(anyList(), any(), any(), any());
+            verify(notificationChunkProcessor, never()).saveAndRecordDispatch(anyList(), any(), any());
         }
 
         @DisplayName("청크 저장이 실패하면 그 청크만 건너뛰고 다음 청크를 처리한다")
@@ -510,13 +510,13 @@ class NotificationServiceUnitTest {
             when(memberRepository.findReminderEnabledIdsIn(List.of(1L, 2L))).thenReturn(List.of(1L, 2L));
             when(memberRepository.findReminderEnabledIdsIn(List.of(3L))).thenReturn(List.of(3L));
             doThrow(new DataAccessResourceFailureException("저장 실패"))
-                    .when(notificationChunkProcessor).saveAndRecordDispatch(eq(List.of(1L, 2L)), any(), any(), any());
+                    .when(notificationChunkProcessor).saveAndRecordDispatch(eq(List.of(1L, 2L)), any(), any());
 
             // when
             notificationService.processReminderNotifications(now);
 
             // then
-            verify(notificationChunkProcessor).saveAndRecordDispatch(eq(List.of(3L)), any(), any(), any());
+            verify(notificationChunkProcessor).saveAndRecordDispatch(eq(List.of(3L)), any(), any());
         }
 
         @DisplayName("대상 조회가 실패하면 그 분의 처리를 멈춘다")
@@ -534,7 +534,7 @@ class NotificationServiceUnitTest {
             // when & then
             assertThatThrownBy(() -> notificationService.processReminderNotifications(now))
                     .isInstanceOf(DataAccessResourceFailureException.class);
-            verify(notificationChunkProcessor, never()).saveAndRecordDispatch(anyList(), any(), any(), any());
+            verify(notificationChunkProcessor, never()).saveAndRecordDispatch(anyList(), any(), any());
         }
     }
 }

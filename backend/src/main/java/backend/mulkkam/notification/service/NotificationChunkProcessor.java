@@ -6,6 +6,7 @@ import backend.mulkkam.device.repository.DeviceRepository;
 import backend.mulkkam.notification.domain.NotificationDispatch;
 import backend.mulkkam.notification.dto.NotificationInsertDto;
 import backend.mulkkam.notification.dto.NotificationMessageTemplate;
+import backend.mulkkam.notification.dto.ReminderMessage;
 import backend.mulkkam.notification.repository.NotificationBatchRepository;
 import backend.mulkkam.notification.repository.NotificationDispatchRepository;
 import backend.mulkkam.notification.repository.NotificationDispatchTargetRepository;
@@ -53,17 +54,16 @@ public class NotificationChunkProcessor {
     @Transactional
     public void saveAndRecordDispatch(
             List<Long> memberIds,
-            NotificationMessageTemplate template,
-            String templateKey,
+            ReminderMessage message,
             LocalDateTime sendTime
     ) {
-        saveNotifications(memberIds, template);
+        saveNotifications(memberIds, message.template());
         for (DevicePlatform platform : DevicePlatform.values()) {
             List<DeviceTokenRow> tokens = deviceRepository.findAllTokenRowsByMemberIdInAndPlatform(memberIds, platform);
             if (tokens.isEmpty()) {
                 continue;
             }
-            NotificationDispatch dispatch = getOrCreateDispatch(template, templateKey, platform, sendTime);
+            NotificationDispatch dispatch = getOrCreateDispatch(message, platform, sendTime);
             notificationDispatchTargetRepository.insertIgnoringDuplicates(dispatch.getId(), tokens, batchSize);
         }
     }
@@ -72,16 +72,15 @@ public class NotificationChunkProcessor {
      * 같은 분·같은 문구·같은 플랫폼 묶음은 UNIQUE라 하나만 생긴다. 첫 청크가 만들고 다음 청크는 이어 쓴다.
      */
     private NotificationDispatch getOrCreateDispatch(
-            NotificationMessageTemplate template,
-            String templateKey,
+            ReminderMessage message,
             DevicePlatform platform,
             LocalDateTime sendTime
     ) {
         LocalDateTime sendMinute = sendTime.truncatedTo(ChronoUnit.MINUTES);
         return notificationDispatchRepository
-                .findBySendMinuteAndTemplateKeyAndPlatform(sendMinute, templateKey, platform)
+                .findBySendMinuteAndTemplateKeyAndPlatform(sendMinute, message.templateKey(), platform)
                 .orElseGet(() -> notificationDispatchRepository.saveAndFlush(
-                        template.toDispatch(sendMinute, templateKey, platform)
+                        message.toDispatch(sendMinute, platform)
                 ));
     }
 

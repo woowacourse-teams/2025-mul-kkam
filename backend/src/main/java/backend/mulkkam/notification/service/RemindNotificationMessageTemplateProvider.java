@@ -4,6 +4,7 @@ import backend.mulkkam.common.infrastructure.fcm.domain.Action;
 import backend.mulkkam.member.domain.vo.MemberNickname;
 import backend.mulkkam.notification.domain.NotificationType;
 import backend.mulkkam.notification.dto.NotificationMessageTemplate;
+import backend.mulkkam.notification.dto.ReminderMessage;
 import java.util.List;
 import java.util.random.RandomGenerator;
 
@@ -20,19 +21,15 @@ public class RemindNotificationMessageTemplateProvider {
     }
 
     /**
-     * 발송 기록 묶음의 문구 키. 매분 고른 문구가 목록의 몇 번째인지로 정한다 (REMIND_1, REMIND_2 …).
+     * 문구를 고르면서 키도 함께 정한다. 키는 목록의 몇 번째 문구인지다 (REMIND_1, REMIND_2 …).
      */
-    public static String templateKeyOf(NotificationMessageTemplate template) {
-        int index = templates.indexOf(template);
-        if (index < 0) {
-            throw new IllegalArgumentException("리마인더 문구 목록에 없는 템플릿입니다.");
-        }
-        return TEMPLATE_KEY_PREFIX + (index + 1);
+    public static ReminderMessage getRandomReminderMessage() {
+        int randomIdx = RandomGenerator.getDefault().nextInt(0, templates.size());
+        return new ReminderMessage(TEMPLATE_KEY_PREFIX + (randomIdx + 1), templates.get(randomIdx));
     }
 
     public static NotificationMessageTemplate getRandomMessageTemplate() {
-        int randomIdx = RandomGenerator.getDefault().nextInt(0, templates.size());
-        return templates.get(randomIdx);
+        return getRandomReminderMessage().template();
     }
 
     public static NotificationMessageTemplate getFriendReminderMessageTemplate(MemberNickname senderNickname) {
