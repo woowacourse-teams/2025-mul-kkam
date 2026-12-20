@@ -25,6 +25,7 @@ import backend.mulkkam.common.infrastructure.fcm.dto.request.SendMessageByFcmTok
 import backend.mulkkam.device.domain.Device;
 import backend.mulkkam.device.repository.DeviceRepository;
 import backend.mulkkam.member.domain.Member;
+import backend.mulkkam.member.repository.MemberRepository;
 import backend.mulkkam.notification.domain.Notification;
 import backend.mulkkam.notification.domain.NotificationType;
 import backend.mulkkam.notification.dto.ReadNotificationRow;
@@ -39,6 +40,7 @@ import backend.mulkkam.support.fixture.member.MemberFixtureBuilder;
 import backend.mulkkam.support.fixture.notification.NotificationFixtureBuilder;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
@@ -81,6 +83,9 @@ class NotificationServiceUnitTest {
 
     @Mock
     private ReminderScheduleRepository reminderScheduleRepository;
+
+    @Mock
+    private MemberRepository memberRepository;
 
     @InjectMocks
     private NotificationService notificationService;
@@ -370,7 +375,7 @@ class NotificationServiceUnitTest {
             // given
             LocalDateTime now = LocalDateTime.of(2025, 1, 15, 14, 30);
 
-            when(reminderScheduleRepository.findAllActiveTargetsBySchedule(
+            when(reminderScheduleRepository.findAllTargetsBySchedule(
                     eq(now.toLocalTime()),
                     isNull(),
                     any(Pageable.class)
@@ -378,6 +383,7 @@ class NotificationServiceUnitTest {
                     new ReminderTargetRow(10L, 1L),
                     new ReminderTargetRow(20L, 2L)
             ));
+            when(memberRepository.findReminderEnabledIdsIn(List.of(1L, 2L))).thenReturn(List.of(1L, 2L));
 
             // when
             notificationService.processReminderNotifications(now);
@@ -389,13 +395,81 @@ class NotificationServiceUnitTest {
             );
         }
 
+        @DisplayName("리마인더를 끈 멤버는 빼고 저장·전송하고, 다음 커서는 읽은 마지막 스케줄 ID로 넘긴다")
+        @Test
+        void success_excludesReminderDisabledMembers() {
+            // given
+            ReflectionTestUtils.setField(notificationService, "chunkSize", 2);
+            LocalDateTime now = LocalDateTime.of(2025, 1, 15, 14, 0);
+
+            when(reminderScheduleRepository.findAllTargetsBySchedule(
+                    eq(now.toLocalTime()),
+                    isNull(),
+                    any(Pageable.class)
+            )).thenReturn(List.of(
+                    new ReminderTargetRow(10L, 1L),
+                    new ReminderTargetRow(20L, 2L)
+            ));
+            when(reminderScheduleRepository.findAllTargetsBySchedule(
+                    eq(now.toLocalTime()),
+                    eq(20L),
+                    any(Pageable.class)
+            )).thenReturn(List.of());
+            when(memberRepository.findReminderEnabledIdsIn(List.of(1L, 2L))).thenReturn(List.of(2L));
+
+            // when
+            notificationService.processReminderNotifications(now);
+
+            // then
+            verify(notificationChunkProcessor).saveAndSend(eq(List.of(2L)), any());
+        }
+
+        @DisplayName("청크의 멤버가 모두 리마인더를 껐으면 저장·전송하지 않는다")
+        @Test
+        void success_whenAllMembersDisabled() {
+            // given
+            LocalDateTime now = LocalDateTime.of(2025, 1, 15, 14, 0);
+
+            when(reminderScheduleRepository.findAllTargetsBySchedule(
+                    eq(now.toLocalTime()),
+                    isNull(),
+                    any(Pageable.class)
+            )).thenReturn(List.of(new ReminderTargetRow(10L, 1L)));
+            when(memberRepository.findReminderEnabledIdsIn(List.of(1L))).thenReturn(List.of());
+
+            // when
+            notificationService.processReminderNotifications(now);
+
+            // then
+            verify(notificationChunkProcessor, never()).saveAndSend(anyList(), any());
+        }
+
+        @DisplayName("초 단위가 있는 시각으로 실행해도 분 단위로 잘라 조회한다")
+        @Test
+        void success_truncatesSecondsOfNow() {
+            // given
+            LocalDateTime now = LocalDateTime.of(2025, 1, 15, 14, 0, 0, 123_000_000);
+
+            when(reminderScheduleRepository.findAllTargetsBySchedule(
+                    eq(LocalTime.of(14, 0)),
+                    isNull(),
+                    any(Pageable.class)
+            )).thenReturn(List.of());
+
+            // when
+            notificationService.processReminderNotifications(now);
+
+            // then
+            verify(reminderScheduleRepository).findAllTargetsBySchedule(eq(LocalTime.of(14, 0)), isNull(), any(Pageable.class));
+        }
+
         @DisplayName("스케줄이 비어있으면 청크를 처리하지 않는다")
         @Test
         void success_whenEmptySchedules() {
             // given
             LocalDateTime now = LocalDateTime.of(2025, 1, 15, 14, 0);
 
-            when(reminderScheduleRepository.findAllActiveTargetsBySchedule(
+            when(reminderScheduleRepository.findAllTargetsBySchedule(
                     eq(now.toLocalTime()),
                     isNull(),
                     any(Pageable.class)
@@ -415,7 +489,7 @@ class NotificationServiceUnitTest {
             ReflectionTestUtils.setField(notificationService, "chunkSize", 2);
             LocalDateTime now = LocalDateTime.of(2025, 1, 15, 14, 0);
 
-            when(reminderScheduleRepository.findAllActiveTargetsBySchedule(
+            when(reminderScheduleRepository.findAllTargetsBySchedule(
                     eq(now.toLocalTime()),
                     isNull(),
                     any(Pageable.class)
@@ -423,13 +497,15 @@ class NotificationServiceUnitTest {
                     new ReminderTargetRow(10L, 1L),
                     new ReminderTargetRow(20L, 2L)
             ));
-            when(reminderScheduleRepository.findAllActiveTargetsBySchedule(
+            when(reminderScheduleRepository.findAllTargetsBySchedule(
                     eq(now.toLocalTime()),
                     eq(20L),
                     any(Pageable.class)
             )).thenReturn(List.of(
                     new ReminderTargetRow(30L, 3L)
             ));
+            when(memberRepository.findReminderEnabledIdsIn(List.of(1L, 2L))).thenReturn(List.of(1L, 2L));
+            when(memberRepository.findReminderEnabledIdsIn(List.of(3L))).thenReturn(List.of(3L));
             doThrow(new DataAccessResourceFailureException("저장 실패"))
                     .when(notificationChunkProcessor).saveAndSend(eq(List.of(1L, 2L)), any());
 
@@ -446,7 +522,7 @@ class NotificationServiceUnitTest {
             // given
             LocalDateTime now = LocalDateTime.of(2025, 1, 15, 14, 0);
 
-            when(reminderScheduleRepository.findAllActiveTargetsBySchedule(
+            when(reminderScheduleRepository.findAllTargetsBySchedule(
                     eq(now.toLocalTime()),
                     isNull(),
                     any(Pageable.class)

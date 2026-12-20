@@ -11,6 +11,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.ManyToOne;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -40,10 +41,20 @@ public class ReminderSchedule extends BaseEntity {
             LocalTime schedule
     ) {
         this.member = member;
-        this.schedule = schedule;
+        this.schedule = truncateToMinute(schedule);
     }
 
     public void modifyTime(LocalTime schedule) {
-        this.schedule = schedule;
+        this.schedule = truncateToMinute(schedule);
+    }
+
+    /**
+     * 매분 조회가 schedule = :schedule 등호 비교라서 초 이하를 버려 저장한다.
+     */
+    private static LocalTime truncateToMinute(LocalTime schedule) {
+        if (schedule == null) {
+            return null;
+        }
+        return schedule.truncatedTo(ChronoUnit.MINUTES);
     }
 }

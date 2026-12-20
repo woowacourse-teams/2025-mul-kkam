@@ -56,7 +56,7 @@ class ReminderNotificationChunkPropertyTest {
     }
 
     /**
-     * 스케줄 생성 순서를 섞고, 다른 시각 스케줄을 섞고, 중간 스케줄을 지워
+     * 스케줄 생성 순서를 섞고, 다른 시각 스케줄을 섞고, 중간 스케줄을 지우고, 리마인더를 끈 회원을 섞어
      * 스케줄 ID와 회원 ID가 어긋난 데이터를 만든 뒤 정답(한 번에 조회)과 비교한다.
      */
     @Property(tries = 100)
@@ -65,12 +65,13 @@ class ReminderNotificationChunkPropertyTest {
             @ForAll @IntRange(min = 0, max = 100) int targetPercent,
             @ForAll @IntRange(min = 0, max = 100) int otherTimePercent,
             @ForAll @IntRange(min = 0, max = 50) int deletePercent,
+            @ForAll @IntRange(min = 0, max = 50) int reminderDisabledPercent,
             @ForAll Random random
     ) {
         // given
         List<Member> members = new ArrayList<>();
         for (int i = 0; i < memberCount; i++) {
-            members.add(fixture.saveMember(i));
+            members.add(fixture.saveMember(i, random.nextInt(100) >= reminderDisabledPercent));
         }
 
         List<ReminderSchedule> schedules = new ArrayList<>();

@@ -33,8 +33,10 @@ import backend.mulkkam.notification.repository.ReminderScheduleRepository;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -80,10 +82,10 @@ public class NotificationService {
                 break;
             }
 
-            List<Long> memberIds = targets.stream()
-                .map(ReminderTargetRow::memberId)
-                .toList();
-            saveAndSendChunk(now, lastId, targets, memberIds, template);
+            List<Long> memberIds = filterReminderEnabled(targets);
+            if (!memberIds.isEmpty()) {
+                saveAndSendChunk(now, lastId, targets, memberIds, template);
+            }
 
             if (isLastChunk(targets)) {
                 break;
@@ -91,6 +93,16 @@ public class NotificationService {
 
             lastId = targets.getLast().scheduleId();
         }
+    }
+
+    private List<Long> filterReminderEnabled(List<ReminderTargetRow> targets) {
+        List<Long> memberIds = targets.stream()
+            .map(ReminderTargetRow::memberId)
+            .toList();
+        Set<Long> enabledMemberIds = new HashSet<>(memberRepository.findReminderEnabledIdsIn(memberIds));
+        return memberIds.stream()
+            .filter(enabledMemberIds::contains)
+            .toList();
     }
 
     private void saveAndSendChunk(
@@ -116,8 +128,8 @@ public class NotificationService {
     private List<ReminderTargetRow> getTargetsForSendingNotification(LocalDateTime now, Long lastId) {
         return ChunkReader.readChunk(
             (id, pageable) -> reminderScheduleRepository
-                .findAllActiveTargetsBySchedule(
-                    now.toLocalTime(),
+                .findAllTargetsBySchedule(
+                    now.toLocalTime().truncatedTo(ChronoUnit.MINUTES),
                     id,
                     pageable
                 ),
