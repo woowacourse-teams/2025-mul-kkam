@@ -123,10 +123,10 @@ public class NotificationDispatchProcessor {
         return new DispatchTargetResult(target.id(), status, errorName(e));
     }
 
+    /**
+     * FCM 전용 오류 코드가 없는 실패(네트워크, 상세 없는 HTTP 오류)는 플랫폼 공통 오류 코드로 판단한다.
+     */
     private boolean isRetryable(FirebaseMessagingException e) {
-        if (e == null) {
-            return true;
-        }
         if (e.getMessagingErrorCode() != null) {
             return RETRYABLE_MESSAGING_ERRORS.contains(e.getMessagingErrorCode());
         }
@@ -134,12 +134,10 @@ public class NotificationDispatchProcessor {
     }
 
     private String errorName(FirebaseMessagingException e) {
-        if (e == null) {
-            return "UNKNOWN";
+        MessagingErrorCode messagingErrorCode = e.getMessagingErrorCode();
+        if (messagingErrorCode != null) {
+            return messagingErrorCode.name();
         }
-        if (e.getMessagingErrorCode() != null) {
-            return e.getMessagingErrorCode().name();
-        }
-        return e.getErrorCode() != null ? e.getErrorCode().name() : "UNKNOWN";
+        return e.getErrorCode().name();
     }
 }
