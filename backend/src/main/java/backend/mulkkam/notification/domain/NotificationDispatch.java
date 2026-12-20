@@ -29,6 +29,7 @@ public class NotificationDispatch {
 
     public static final int MAX_ATTEMPTS = 4;
 
+    private static final Duration BASE_BACKOFF = Duration.ofSeconds(2);
     private static final DateTimeFormatter COLLAPSE_KEY_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmm");
 
     @Id
@@ -126,6 +127,6 @@ public class NotificationDispatch {
     }
 
     static Duration backoff(int attemptCount) {
-        return Duration.ofSeconds(2L << (attemptCount - 1));
+        return BASE_BACKOFF.multipliedBy(1L << (attemptCount - 1));
     }
 }

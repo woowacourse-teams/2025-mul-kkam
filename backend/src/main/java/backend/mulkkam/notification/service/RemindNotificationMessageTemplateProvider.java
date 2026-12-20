@@ -9,6 +9,8 @@ import java.util.random.RandomGenerator;
 
 public class RemindNotificationMessageTemplateProvider {
 
+    private static final String TEMPLATE_KEY_PREFIX = "REMIND_";
+
     private static final List<NotificationMessageTemplate> templates = List.of(
             remind("물 마실 시간!", "지금 이 순간 건강을 위해 물 한 잔 마셔보는 건 어떠세요?")
     );
@@ -25,7 +27,7 @@ public class RemindNotificationMessageTemplateProvider {
         if (index < 0) {
             throw new IllegalArgumentException("리마인더 문구 목록에 없는 템플릿입니다.");
         }
-        return "REMIND_" + (index + 1);
+        return TEMPLATE_KEY_PREFIX + (index + 1);
     }
 
     public static NotificationMessageTemplate getRandomMessageTemplate() {

@@ -29,6 +29,8 @@ public class NotificationDispatchProcessor {
 
     static final int MULTICAST_SIZE = 500;
 
+    private static final String UNKNOWN_ERROR = "UNKNOWN";
+
     private final NotificationDispatchRecorder notificationDispatchRecorder;
     private final NotificationDispatchTargetRepository notificationDispatchTargetRepository;
     private final FcmClient fcmClient;
@@ -86,7 +88,7 @@ public class NotificationDispatchProcessor {
             // SDK는 네트워크 오류를 FirebaseMessagingException으로 감싸므로 여기 오는 건 다시 보내도 같은 결과라 FAIL로 남긴다.
             log.error("[DISPATCH SEND ERROR] dispatchId={}, tokenCount={}", dispatch.getId(), tokens.size(), e);
             return targets.stream()
-                    .map(target -> new DispatchTargetResult(target.id(), DispatchTargetStatus.FAIL, "UNKNOWN"))
+                    .map(target -> new DispatchTargetResult(target.id(), DispatchTargetStatus.FAIL, UNKNOWN_ERROR))
                     .toList();
         }
     }

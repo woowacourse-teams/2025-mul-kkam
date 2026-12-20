@@ -15,6 +15,11 @@ import org.springframework.data.repository.query.Param;
 
 public interface NotificationDispatchRepository extends JpaRepository<NotificationDispatch, Long> {
 
+    /**
+     * jakarta.persistence.lock.timeout에서 -2는 Hibernate가 FOR UPDATE SKIP LOCKED로 바꾸는 값
+     */
+    String SKIP_LOCKED = "-2";
+
     Optional<NotificationDispatch> findBySendMinuteAndTemplateKeyAndPlatform(
             LocalDateTime sendMinute,
             String templateKey,
@@ -26,7 +31,7 @@ public interface NotificationDispatchRepository extends JpaRepository<Notificati
      * 다른 서버가 잠근 행은 기다리지 않고 건너뛴다.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = SKIP_LOCKED))
     @Query("""
             SELECT d
             FROM NotificationDispatch d

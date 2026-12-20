@@ -19,6 +19,7 @@ public class FcmClient {
     private static final String ACTION = "action";
     private static final String DEFAULT_SOUND = "default";
     private static final int CLEAR_BADGE = 0;
+    private static final String APNS_COLLAPSE_ID_HEADER = "apns-collapse-id";
 
     private final FirebaseMessaging firebaseMessaging;
 
@@ -181,7 +182,7 @@ public class FcmClient {
 
     private ApnsConfig buildApnsConfig(String title, String body, String collapseKey) {
         return buildApnsConfigBuilder(title, body)
-                .putHeader("apns-collapse-id", collapseKey)
+                .putHeader(APNS_COLLAPSE_ID_HEADER, collapseKey)
                 .build();
     }
 
