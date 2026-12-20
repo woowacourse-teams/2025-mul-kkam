@@ -29,3 +29,4 @@ HELP.md
 
 application-private.yml
 Apple_Auth_Key.p8
+.jqwik-database

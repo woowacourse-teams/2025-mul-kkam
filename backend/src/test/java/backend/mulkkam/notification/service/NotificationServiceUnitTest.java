@@ -26,6 +26,7 @@ import backend.mulkkam.member.domain.Member;
 import backend.mulkkam.notification.domain.Notification;
 import backend.mulkkam.notification.domain.NotificationType;
 import backend.mulkkam.notification.dto.ReadNotificationRow;
+import backend.mulkkam.notification.dto.ReminderTargetRow;
 import backend.mulkkam.notification.dto.request.ReadNotificationsRequest;
 import backend.mulkkam.notification.dto.response.GetUnreadNotificationsCountResponse;
 import backend.mulkkam.notification.dto.response.NotificationResponse;
@@ -42,6 +43,7 @@ import java.util.Comparator;
 import java.util.List;
 import org.mockito.ArgumentCaptor;
 import org.assertj.core.api.AssertionsForClassTypes;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -53,6 +55,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class NotificationServiceUnitTest {
@@ -79,6 +82,11 @@ class NotificationServiceUnitTest {
 
     @InjectMocks
     private NotificationService notificationService;
+
+    @BeforeEach
+    void setUp() {
+        ReflectionTestUtils.setField(notificationService, "chunkSize", 1_000);
+    }
 
     @DisplayName("알림 조회 기능을 사용할 때")
     @Nested
@@ -368,11 +376,14 @@ class NotificationServiceUnitTest {
             String token2 = "fcm-token-2";
             List<String> tokens = List.of(token1, token2);
 
-            when(reminderScheduleRepository.findAllActiveMemberIdsBySchedule(
+            when(reminderScheduleRepository.findAllActiveTargetsBySchedule(
                     eq(now.toLocalTime()),
                     isNull(),
                     any(Pageable.class)
-            )).thenReturn(memberIds);
+            )).thenReturn(List.of(
+                    new ReminderTargetRow(10L, member1Id),
+                    new ReminderTargetRow(20L, member2Id)
+            ));
 
             when(deviceRepository.findAllTokenByMemberIdInAndPlatform(memberIds, DevicePlatform.ANDROID))
                     .thenReturn(tokens);
@@ -408,7 +419,7 @@ class NotificationServiceUnitTest {
             // given
             LocalDateTime now = LocalDateTime.of(2025, 1, 15, 14, 0);
 
-            when(reminderScheduleRepository.findAllActiveMemberIdsBySchedule(
+            when(reminderScheduleRepository.findAllActiveTargetsBySchedule(
                     eq(now.toLocalTime()),
                     isNull(),
                     any(Pageable.class)
@@ -432,11 +443,14 @@ class NotificationServiceUnitTest {
 
             LocalDateTime now = LocalDateTime.of(2025, 1, 15, 14, 0);
 
-            when(reminderScheduleRepository.findAllActiveMemberIdsBySchedule(
+            when(reminderScheduleRepository.findAllActiveTargetsBySchedule(
                     eq(now.toLocalTime()),
                     isNull(),
                     any(Pageable.class)
-            )).thenReturn(memberIds);
+            )).thenReturn(List.of(
+                    new ReminderTargetRow(10L, member1Id),
+                    new ReminderTargetRow(20L, member2Id)
+            ));
 
             when(deviceRepository.findAllTokenByMemberIdInAndPlatform(memberIds, DevicePlatform.ANDROID))
                     .thenReturn(List.of());

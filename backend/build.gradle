@@ -52,13 +52,17 @@ dependencies {
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'io.rest-assured:rest-assured:5.5.5'
+    testImplementation 'net.jqwik:jqwik:1.8.2'
+    testImplementation 'net.jqwik:jqwik-spring:0.12.0'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
     implementation "net.logstash.logback:logstash-logback-encoder:7.4"
 }
 
 tasks.named('test') {
-    useJUnitPlatform()
+    useJUnitPlatform {
+        includeEngines 'junit-jupiter', 'jqwik'
+    }
     systemProperty 'user.timezone', 'Asia/Seoul'
 
     testLogging {

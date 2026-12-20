@@ -6,6 +6,7 @@ import backend.mulkkam.member.domain.Member;
 import backend.mulkkam.member.domain.vo.MemberNickname;
 import backend.mulkkam.member.repository.MemberRepository;
 import backend.mulkkam.notification.domain.ReminderSchedule;
+import backend.mulkkam.notification.dto.ReminderTargetRow;
 import backend.mulkkam.support.fixture.ReminderScheduleFixtureBuilder;
 import backend.mulkkam.support.fixture.member.MemberFixtureBuilder;
 import java.time.LocalTime;
@@ -41,9 +42,9 @@ class ReminderScheduleRepositoryTest {
         memberRepository.saveAll(List.of(enabledMember1, enabledMember2, disabledMember));
     }
 
-    @DisplayName("특정 시간(시, 분)에 해당하는 활성화된 멤버 ID들을 조회한다")
+    @DisplayName("특정 시간(시, 분)에 해당하는 활성화된 멤버의 스케줄 ID와 멤버 ID를 조회한다")
     @Test
-    void success_findAllActiveMemberIdsBySchedule() {
+    void success_findAllActiveTargetsBySchedule() {
         // given
         LocalTime targetTime = LocalTime.of(14, 30);
 
@@ -55,17 +56,15 @@ class ReminderScheduleRepositoryTest {
 
         // when
         Pageable pageable = PageRequest.of(0, 10);
-        List<Long> result = reminderScheduleRepository.findAllActiveMemberIdsBySchedule(
+        List<ReminderTargetRow> result = reminderScheduleRepository.findAllActiveTargetsBySchedule(
                 targetTime, null, pageable
         );
 
         // then
-        assertThat(result).hasSize(2);
         assertThat(result).containsExactlyInAnyOrder(
-                enabledMember1.getId(),
-                enabledMember2.getId()
+                new ReminderTargetRow(schedule1.getId(), enabledMember1.getId()),
+                new ReminderTargetRow(schedule2.getId(), enabledMember2.getId())
         );
-        assertThat(result).doesNotContain(disabledMember.getId());
     }
 
     private Member createMember(String nickname, boolean isReminderEnabled) {

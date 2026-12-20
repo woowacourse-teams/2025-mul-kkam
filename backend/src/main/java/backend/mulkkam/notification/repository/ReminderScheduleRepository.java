@@ -2,6 +2,7 @@ package backend.mulkkam.notification.repository;
 
 import backend.mulkkam.member.domain.Member;
 import backend.mulkkam.notification.domain.ReminderSchedule;
+import backend.mulkkam.notification.dto.ReminderTargetRow;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
@@ -26,7 +27,7 @@ public interface ReminderScheduleRepository extends JpaRepository<ReminderSchedu
     boolean existsByIdAndMemberId(Long id, Long memberId);
 
     @Query("""
-                SELECT r.member.id
+                SELECT new backend.mulkkam.notification.dto.ReminderTargetRow(r.id, r.member.id)
                 FROM ReminderSchedule r
                 JOIN r.member
                 WHERE HOUR(r.schedule) = HOUR(:schedule)
@@ -34,7 +35,7 @@ public interface ReminderScheduleRepository extends JpaRepository<ReminderSchedu
                   AND r.member.isReminderEnabled = true
                   AND (:lastId IS NULL OR r.id > :lastId)
             """)
-    List<Long> findAllActiveMemberIdsBySchedule(
+    List<ReminderTargetRow> findAllActiveTargetsBySchedule(
             @Param("schedule") LocalTime schedule,
             @Param("lastId") Long lastId,
             Pageable pageable
