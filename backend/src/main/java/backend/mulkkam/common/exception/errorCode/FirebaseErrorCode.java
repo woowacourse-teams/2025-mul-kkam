@@ -23,7 +23,12 @@ public enum FirebaseErrorCode implements ErrorCode {
 
     UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, true),
 
-    UNREGISTERED(HttpStatus.GONE, false);
+    UNREGISTERED(HttpStatus.GONE, false),
+
+    /**
+     * FCM 전용 오류 코드가 없거나(네트워크, 상세 없는 HTTP 오류) 아직 모르는 코드인 실패
+     */
+    UNKNOWN(HttpStatus.INTERNAL_SERVER_ERROR, false);
 
     /**
      * FCM 전용 오류 코드가 없는 실패(네트워크, 상세 없는 HTTP 오류) 중 다시 보내면 성공할 수 있는 것
@@ -45,9 +50,23 @@ public enum FirebaseErrorCode implements ErrorCode {
     public static boolean isRetryable(FirebaseMessagingException e) {
         MessagingErrorCode messagingErrorCode = e.getMessagingErrorCode();
         if (messagingErrorCode != null) {
-            return findByName(messagingErrorCode.name()).retryable;
+            return from(e).retryable;
         }
         return RETRYABLE_PLATFORM_ERRORS.contains(e.getErrorCode());
+    }
+
+    /**
+     * 우리 상수는 MessagingErrorCode를 그대로 옮긴 것이라 이름으로 찾고, 없으면 예외 대신 UNKNOWN을 돌려준다
+     */
+    public static FirebaseErrorCode from(FirebaseMessagingException e) {
+        MessagingErrorCode messagingErrorCode = e.getMessagingErrorCode();
+        if (messagingErrorCode == null) {
+            return UNKNOWN;
+        }
+        return Arrays.stream(FirebaseErrorCode.values())
+                .filter(firebaseErrorCode -> firebaseErrorCode.name().equals(messagingErrorCode.name()))
+                .findAny()
+                .orElse(UNKNOWN);
     }
 
     public static FirebaseErrorCode findByName(String name) {
