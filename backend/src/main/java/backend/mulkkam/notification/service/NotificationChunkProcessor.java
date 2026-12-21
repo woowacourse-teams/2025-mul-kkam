@@ -1,10 +1,17 @@
 package backend.mulkkam.notification.service;
 
 import backend.mulkkam.common.domain.DevicePlatform;
+import backend.mulkkam.device.dto.DeviceTokenRow;
 import backend.mulkkam.device.repository.DeviceRepository;
+import backend.mulkkam.notification.domain.NotificationDispatch;
 import backend.mulkkam.notification.dto.NotificationInsertDto;
 import backend.mulkkam.notification.dto.NotificationMessageTemplate;
+import backend.mulkkam.notification.dto.ReminderMessage;
 import backend.mulkkam.notification.repository.NotificationBatchRepository;
+import backend.mulkkam.notification.repository.NotificationDispatchRepository;
+import backend.mulkkam.notification.repository.NotificationDispatchTargetRepository;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +35,8 @@ public class NotificationChunkProcessor {
     private final DeviceRepository deviceRepository;
     private final NotificationBatchRepository notificationBatchRepository;
     private final ApplicationEventPublisher publisher;
+    private final NotificationDispatchRepository notificationDispatchRepository;
+    private final NotificationDispatchTargetRepository notificationDispatchTargetRepository;
 
     @Transactional
     public void saveAndSend(
@@ -36,6 +45,43 @@ public class NotificationChunkProcessor {
     ) {
         saveNotifications(memberIds, template);
         sendNotifications(memberIds, template);
+    }
+
+    /**
+     * 리마인더 청크: 알림 저장과 발송 기록(묶음·수신자)을 한 트랜잭션에 남긴다.
+     * 전송은 하지 않고, NotificationDispatchProcessor가 기록을 꺼내 보낸다.
+     */
+    @Transactional
+    public void saveAndRecordDispatch(
+            List<Long> memberIds,
+            ReminderMessage message,
+            LocalDateTime sendTime
+    ) {
+        saveNotifications(memberIds, message.template());
+        for (DevicePlatform platform : DevicePlatform.values()) {
+            List<DeviceTokenRow> tokens = deviceRepository.findAllTokenRowsByMemberIdInAndPlatform(memberIds, platform);
+            if (tokens.isEmpty()) {
+                continue;
+            }
+            NotificationDispatch dispatch = getOrCreateDispatch(message, platform, sendTime);
+            notificationDispatchTargetRepository.insertIgnoringDuplicates(dispatch.getId(), tokens, batchSize);
+        }
+    }
+
+    /**
+     * 같은 분·같은 문구·같은 플랫폼 묶음은 UNIQUE라 하나만 생긴다. 첫 청크가 만들고 다음 청크는 이어 쓴다.
+     */
+    private NotificationDispatch getOrCreateDispatch(
+            ReminderMessage message,
+            DevicePlatform platform,
+            LocalDateTime sendTime
+    ) {
+        LocalDateTime sendMinute = sendTime.truncatedTo(ChronoUnit.MINUTES);
+        return notificationDispatchRepository
+                .findBySendMinuteAndTemplateKeyAndPlatform(sendMinute, message.templateKey(), platform)
+                .orElseGet(() -> notificationDispatchRepository.saveAndFlush(
+                        message.toDispatch(sendMinute, platform)
+                ));
     }
 
     private void saveNotifications(

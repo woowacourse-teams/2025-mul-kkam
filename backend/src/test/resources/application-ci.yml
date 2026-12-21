@@ -26,6 +26,8 @@ fcm:
   project-id: ${DEV_FCM_PROJECT_ID}
 
 notification:
+  dispatch:
+    scheduling-enabled: false
   secret-key: ${NOTIFICATION_SECRET_KEY}
 
 security:

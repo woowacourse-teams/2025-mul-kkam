@@ -6,6 +6,7 @@ import backend.mulkkam.common.infrastructure.fcm.dto.request.SendMessageByFcmTok
 import backend.mulkkam.common.infrastructure.fcm.dto.request.SendMessageByFcmTopicRequest;
 import backend.mulkkam.member.domain.Member;
 import backend.mulkkam.notification.domain.Notification;
+import backend.mulkkam.notification.domain.NotificationDispatch;
 import backend.mulkkam.notification.domain.NotificationType;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -32,6 +33,21 @@ public record NotificationMessageTemplate(
         return members.stream()
                 .map(member -> toNotification(member, createdAt))
                 .toList();
+    }
+
+    public NotificationDispatch toDispatch(
+            LocalDateTime sendTime,
+            String templateKey,
+            DevicePlatform platform
+    ) {
+        return new NotificationDispatch(
+                sendTime,
+                templateKey,
+                platform,
+                title,
+                body,
+                action
+        );
     }
 
     public SendMessageByFcmTopicRequest toSendMessageByFcmTopicRequest(String topic) {

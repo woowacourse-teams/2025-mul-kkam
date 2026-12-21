@@ -25,4 +25,6 @@ open-weather:
     key: temp
 
 notification:
+  dispatch:
+    scheduling-enabled: false
   secret-key: dummy-local-test

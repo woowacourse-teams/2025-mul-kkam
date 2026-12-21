@@ -20,6 +20,7 @@ import backend.mulkkam.notification.domain.Notification;
 import backend.mulkkam.notification.domain.NotificationType;
 import backend.mulkkam.notification.dto.NotificationMessageTemplate;
 import backend.mulkkam.notification.dto.ReadNotificationRow;
+import backend.mulkkam.notification.dto.ReminderMessage;
 import backend.mulkkam.notification.dto.ReminderTargetRow;
 import backend.mulkkam.notification.dto.request.MaintenanceNotificationRequest;
 import backend.mulkkam.notification.dto.request.ReadNotificationsRequest;
@@ -71,7 +72,7 @@ public class NotificationService {
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void processReminderNotifications(LocalDateTime now) {
-        NotificationMessageTemplate template = RemindNotificationMessageTemplateProvider.getRandomMessageTemplate();
+        ReminderMessage message = RemindNotificationMessageTemplateProvider.getRandomReminderMessage();
 
         Long lastId = null;
 
@@ -84,7 +85,7 @@ public class NotificationService {
 
             List<Long> memberIds = filterReminderEnabled(targets);
             if (!memberIds.isEmpty()) {
-                saveAndSendChunk(now, lastId, targets, memberIds, template);
+                saveAndRecordChunk(now, lastId, targets, memberIds, message);
             }
 
             if (isLastChunk(targets)) {
@@ -105,15 +106,15 @@ public class NotificationService {
             .toList();
     }
 
-    private void saveAndSendChunk(
+    private void saveAndRecordChunk(
         LocalDateTime now,
         Long lastId,
         List<ReminderTargetRow> targets,
         List<Long> memberIds,
-        NotificationMessageTemplate template
+        ReminderMessage message
     ) {
         try {
-            notificationChunkProcessor.saveAndSend(memberIds, template);
+            notificationChunkProcessor.saveAndRecordDispatch(memberIds, message, now);
         } catch (RuntimeException e) {
             log.error("[REMINDER CHUNK FAILED] minute={}, scheduleIdRange=({}, {}], count={}",
                 now.truncatedTo(ChronoUnit.MINUTES),
