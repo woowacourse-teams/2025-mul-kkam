@@ -3,15 +3,14 @@ package backend.mulkkam.notification.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import backend.mulkkam.common.domain.DevicePlatform;
 import backend.mulkkam.common.infrastructure.fcm.domain.Action;
 import backend.mulkkam.common.infrastructure.fcm.dto.request.SendDispatchByFcmTokensRequest;
+import backend.mulkkam.common.infrastructure.fcm.dto.response.FcmSendResult;
 import backend.mulkkam.common.infrastructure.fcm.service.FcmClient;
 import backend.mulkkam.device.dto.DeviceTokenRow;
 import backend.mulkkam.member.domain.Member;
@@ -20,15 +19,10 @@ import backend.mulkkam.notification.domain.NotificationDispatch;
 import backend.mulkkam.notification.repository.NotificationDispatchRepository;
 import backend.mulkkam.notification.repository.NotificationDispatchTargetRepository;
 import backend.mulkkam.support.service.ServiceIntegrationTest;
-import com.google.firebase.messaging.BatchResponse;
-import com.google.firebase.messaging.FirebaseMessagingException;
-import com.google.firebase.messaging.MessagingErrorCode;
-import com.google.firebase.messaging.SendResponse;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
@@ -71,7 +65,7 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
 
     @DisplayName("모두 성공하면 수신자는 SENT와 발송 시각, 묶음은 DONE이 되고, 같은 묶음 키를 tag/apns-collapse-id로 보낸다")
     @Test
-    void success_allSent() throws Exception {
+    void success_allSent() {
         // given
         NotificationDispatch dispatch = saveDispatch("a", "b", "c");
         respondWith(Map.of());
@@ -91,12 +85,12 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
         ));
     }
 
-    @DisplayName("재시도할 수 있는 오류(UNAVAILABLE)는 RETRY로 남고 2초 뒤 같은 묶음에서 그 기기에만 다시 보낸다")
+    @DisplayName("재시도할 수 있는 실패는 RETRY로 남고 2초 뒤 같은 묶음에서 그 기기에만 다시 보낸다")
     @Test
-    void retryableErrorIsResentOnlyToThatDevice() throws Exception {
+    void retryableErrorIsResentOnlyToThatDevice() {
         // given
         NotificationDispatch dispatch = saveDispatch("a", "b", "c");
-        respondWith(Map.of("b", MessagingErrorCode.UNAVAILABLE));
+        respondWith(Map.of("b", FcmSendResult.failure(true, "UNAVAILABLE")));
         LocalDateTime beforeFirst = LocalDateTime.now();
 
         // when
@@ -125,10 +119,10 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
 
     @DisplayName("재시도는 2·4·8초 간격으로 최대 3번이고, 그래도 실패하면 그 기기는 FAIL로 보관되고 묶음은 DONE이 된다")
     @Test
-    void retryUpToThreeTimesThenFail() throws Exception {
+    void retryUpToThreeTimesThenFail() {
         // given
         NotificationDispatch dispatch = saveDispatch("a", "b");
-        respondWith(Map.of("b", MessagingErrorCode.INTERNAL));
+        respondWith(Map.of("b", FcmSendResult.failure(true, "INTERNAL")));
         LocalDateTime now = SEND_MINUTE;
 
         // when
@@ -153,12 +147,12 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
         verify(fcmClient, times(4)).sendDispatch(any());
     }
 
-    @DisplayName("재시도해도 결과가 같은 오류(UNREGISTERED)는 바로 FAIL로 남기고 다시 보내지 않는다")
+    @DisplayName("재시도해도 결과가 같은 실패는 바로 FAIL로 남기고 다시 보내지 않는다")
     @Test
-    void nonRetryableErrorFailsImmediately() throws Exception {
+    void nonRetryableErrorFailsImmediately() {
         // given
         NotificationDispatch dispatch = saveDispatch("a", "b");
-        respondWith(Map.of("b", MessagingErrorCode.UNREGISTERED));
+        respondWith(Map.of("b", FcmSendResult.failure(false, "UNREGISTERED")));
 
         // when
         notificationDispatchProcessor.processDue(SEND_MINUTE);
@@ -172,7 +166,7 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
 
     @DisplayName("아직 받지 않은 기기를 multicast 한 번에 500개씩 나눠 보낸다")
     @Test
-    void sendsInMulticastOf500() throws Exception {
+    void sendsInMulticastOf500() {
         // given
         saveDispatch(IntStream.range(0, 1_200).mapToObj(i -> "token-" + i).toArray(String[]::new));
         respondWith(Map.of());
@@ -190,7 +184,7 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
 
     @DisplayName("PROCESSING에 5분 넘게 멈춘 묶음은 다시 꺼내 남은 기기에 보내고, 5분이 안 된 묶음은 건드리지 않는다")
     @Test
-    void reclaimsStaleProcessingOnly() throws Exception {
+    void reclaimsStaleProcessingOnly() {
         // given
         NotificationDispatch stale = saveDispatch("a");
         NotificationDispatch working = saveDispatch(SEND_MINUTE.plusMinutes(1), "b");
@@ -211,7 +205,7 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
 
     @DisplayName("보낼 시각(분)이 아직 안 된 묶음은 꺼내지 않는다")
     @Test
-    void doesNotClaimBeforeSendMinute() throws Exception {
+    void doesNotClaimBeforeSendMinute() {
         // given
         saveDispatch("a");
 
@@ -237,29 +231,13 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
     }
 
     /**
-     * 지정한 토큰만 그 오류로 실패하고 나머지는 성공하는 응답 (보낸 토큰 순서대로)
+     * 지정한 토큰만 그 결과로 실패하고 나머지는 성공하는 응답 (보낸 토큰 순서대로)
      */
-    private void respondWith(Map<String, MessagingErrorCode> failures) throws Exception {
-        doAnswer(invocation -> {
-            List<String> tokens = invocation.<SendDispatchByFcmTokensRequest>getArgument(0).tokens();
-            List<SendResponse> responses = tokens.stream().map(token -> response(failures.get(token))).toList();
-            BatchResponse batchResponse = mock(BatchResponse.class);
-            when(batchResponse.getResponses()).thenReturn(responses);
-            return batchResponse;
-        }).when(fcmClient).sendDispatch(any());
-    }
-
-    private SendResponse response(MessagingErrorCode errorCode) {
-        SendResponse response = mock(SendResponse.class);
-        if (errorCode == null) {
-            when(response.isSuccessful()).thenReturn(true);
-            return response;
-        }
-        FirebaseMessagingException exception = mock(FirebaseMessagingException.class);
-        when(exception.getMessagingErrorCode()).thenReturn(errorCode);
-        when(response.isSuccessful()).thenReturn(false);
-        when(response.getException()).thenReturn(exception);
-        return response;
+    private void respondWith(Map<String, FcmSendResult> failures) {
+        doAnswer(invocation -> invocation.<SendDispatchByFcmTokensRequest>getArgument(0).tokens().stream()
+                .map(token -> failures.getOrDefault(token, FcmSendResult.sent()))
+                .toList()
+        ).when(fcmClient).sendDispatch(any());
     }
 
     private NotificationDispatch reload(NotificationDispatch dispatch) {

@@ -6,53 +6,33 @@ import backend.mulkkam.common.exception.CommonException;
 import com.google.firebase.messaging.FirebaseMessagingException;
 import com.google.firebase.messaging.MessagingErrorCode;
 import java.util.Arrays;
-import java.util.Set;
 import org.springframework.http.HttpStatus;
 
 public enum FirebaseErrorCode implements ErrorCode {
 
-    THIRD_PARTY_AUTH_ERROR(HttpStatus.UNAUTHORIZED, false),
+    THIRD_PARTY_AUTH_ERROR(HttpStatus.UNAUTHORIZED),
 
-    INVALID_ARGUMENT(HttpStatus.BAD_REQUEST, false),
+    INVALID_ARGUMENT(HttpStatus.BAD_REQUEST),
 
-    INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR, true),
+    INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR),
 
-    QUOTA_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, true),
+    QUOTA_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS),
 
-    SENDER_ID_MISMATCH(HttpStatus.FORBIDDEN, false),
+    SENDER_ID_MISMATCH(HttpStatus.FORBIDDEN),
 
-    UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, true),
+    UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
 
-    UNREGISTERED(HttpStatus.GONE, false),
+    UNREGISTERED(HttpStatus.GONE),
 
     /**
      * FCM 전용 오류 코드가 없거나(네트워크, 상세 없는 HTTP 오류) 아직 모르는 코드인 실패
      */
-    UNKNOWN(HttpStatus.INTERNAL_SERVER_ERROR, false);
-
-    /**
-     * FCM 전용 오류 코드가 없는 실패(네트워크, 상세 없는 HTTP 오류) 중 다시 보내면 성공할 수 있는 것
-     */
-    private static final Set<com.google.firebase.ErrorCode> RETRYABLE_PLATFORM_ERRORS = Set.of(
-            com.google.firebase.ErrorCode.UNAVAILABLE,
-            com.google.firebase.ErrorCode.INTERNAL,
-            com.google.firebase.ErrorCode.RESOURCE_EXHAUSTED
-    );
+    UNKNOWN(HttpStatus.INTERNAL_SERVER_ERROR);
 
     private final HttpStatus httpStatus;
-    private final boolean retryable;
 
-    FirebaseErrorCode(HttpStatus httpStatus, boolean retryable) {
+    FirebaseErrorCode(HttpStatus httpStatus) {
         this.httpStatus = httpStatus;
-        this.retryable = retryable;
-    }
-
-    public static boolean isRetryable(FirebaseMessagingException e) {
-        MessagingErrorCode messagingErrorCode = e.getMessagingErrorCode();
-        if (messagingErrorCode != null) {
-            return from(e).retryable;
-        }
-        return RETRYABLE_PLATFORM_ERRORS.contains(e.getErrorCode());
     }
 
     /**

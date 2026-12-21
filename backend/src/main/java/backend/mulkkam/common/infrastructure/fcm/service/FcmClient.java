@@ -2,11 +2,17 @@ package backend.mulkkam.common.infrastructure.fcm.service;
 
 import backend.mulkkam.common.domain.DevicePlatform;
 import backend.mulkkam.common.exception.AlarmException;
+import backend.mulkkam.common.exception.errorCode.FirebaseErrorCode;
 import backend.mulkkam.common.infrastructure.fcm.dto.request.SendDispatchByFcmTokensRequest;
 import backend.mulkkam.common.infrastructure.fcm.dto.request.SendMessageByFcmTokenRequest;
 import backend.mulkkam.common.infrastructure.fcm.dto.request.SendMessageByFcmTokensRequest;
 import backend.mulkkam.common.infrastructure.fcm.dto.request.SendMessageByFcmTopicRequest;
+import backend.mulkkam.common.infrastructure.fcm.dto.response.FcmSendResult;
+import com.google.firebase.ErrorCode;
 import com.google.firebase.messaging.*;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -25,6 +31,17 @@ public class FcmClient {
     private static final String DEFAULT_SOUND = "default";
     private static final int CLEAR_BADGE = 0;
     private static final String APNS_COLLAPSE_ID_HEADER = "apns-collapse-id";
+
+    /**
+     * FCM 전용 오류 코드가 없는 실패(네트워크, 상세 없는 HTTP 오류) 중 다시 보내면 성공할 수 있는 것.
+     * SDK는 503만 스스로 재시도하므로 429(RESOURCE_EXHAUSTED)는 여기서 다시 보내지 않으면 사라진다.
+     * 읽기 타임아웃(DEADLINE_EXCEEDED)은 FCM이 이미 보냈을 수 있어 넣지 않는다.
+     */
+    private static final Set<ErrorCode> RETRYABLE_PLATFORM_ERRORS = Set.of(
+            ErrorCode.UNAVAILABLE,
+            ErrorCode.INTERNAL,
+            ErrorCode.RESOURCE_EXHAUSTED
+    );
 
     private final FirebaseMessaging firebaseMessaging;
 
@@ -116,7 +133,7 @@ public class FcmClient {
      * 발송 기록 묶음을 multicast로 보내고 토큰별 결과를 돌려준다 (보낸 토큰 순서와 같음).
      * 같은 알림이 다시 가도 기기에서 하나로 보이게 Android tag, iOS apns-collapse-id에 collapseKey를 담는다.
      */
-    public BatchResponse sendDispatch(SendDispatchByFcmTokensRequest request) throws FirebaseMessagingException {
+    public List<FcmSendResult> sendDispatch(SendDispatchByFcmTokensRequest request) {
         MulticastMessage.Builder builder = multicastMessageBuilder(
                 request.title(),
                 request.body(),
@@ -133,7 +150,30 @@ public class FcmClient {
                             .build())
                     .build());
         }
-        return firebaseMessaging.sendEachForMulticast(builder.build());
+        try {
+            return firebaseMessaging.sendEachForMulticast(builder.build()).getResponses().stream()
+                    .map(response -> response.isSuccessful() ? FcmSendResult.sent() : classify(response.getException()))
+                    .toList();
+        } catch (FirebaseMessagingException e) {
+            // 묶음 요청 자체가 실패하면 이번에 보낸 토큰 전부에 같은 결과를 남긴다
+            return Collections.nCopies(request.tokens().size(), classify(e));
+        }
+    }
+
+    /**
+     * FCM 전용 오류 코드가 없으면 UNKNOWN이 되고, 원래 SDK 공통 코드를 괄호에 남긴다. 예: UNKNOWN(DEADLINE_EXCEEDED)
+     */
+    private FcmSendResult classify(FirebaseMessagingException e) {
+        FirebaseErrorCode errorCode = FirebaseErrorCode.from(e);
+        boolean retryable = switch (errorCode) {
+            case INTERNAL, UNAVAILABLE, QUOTA_EXCEEDED -> true;
+            case THIRD_PARTY_AUTH_ERROR, INVALID_ARGUMENT, SENDER_ID_MISMATCH, UNREGISTERED -> false;
+            case UNKNOWN -> RETRYABLE_PLATFORM_ERRORS.contains(e.getErrorCode());
+        };
+        if (errorCode == FirebaseErrorCode.UNKNOWN) {
+            return FcmSendResult.failure(retryable, errorCode.name() + "(" + e.getErrorCode() + ")");
+        }
+        return FcmSendResult.failure(retryable, errorCode.name());
     }
 
     private Message.Builder messageBuilder(String title, String body, String action, DevicePlatform platform) {

@@ -1,20 +1,16 @@
 package backend.mulkkam.notification.service;
 
-import backend.mulkkam.common.exception.errorCode.FirebaseErrorCode;
 import backend.mulkkam.common.infrastructure.fcm.dto.request.SendDispatchByFcmTokensRequest;
+import backend.mulkkam.common.infrastructure.fcm.dto.response.FcmSendResult;
 import backend.mulkkam.common.infrastructure.fcm.service.FcmClient;
 import backend.mulkkam.notification.domain.DispatchTargetStatus;
 import backend.mulkkam.notification.domain.NotificationDispatch;
 import backend.mulkkam.notification.dto.DispatchTargetResult;
 import backend.mulkkam.notification.dto.DispatchTargetRow;
 import backend.mulkkam.notification.repository.NotificationDispatchTargetRepository;
-import com.google.firebase.messaging.BatchResponse;
-import com.google.firebase.messaging.FirebaseMessagingException;
-import com.google.firebase.messaging.MessagingErrorCode;
-import com.google.firebase.messaging.SendResponse;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -70,11 +66,10 @@ public class NotificationDispatchProcessor {
     private List<DispatchTargetResult> send(NotificationDispatch dispatch, List<DispatchTargetRow> targets) {
         List<String> tokens = targets.stream().map(DispatchTargetRow::token).toList();
         try {
-            BatchResponse response = fcmClient.sendDispatch(new SendDispatchByFcmTokensRequest(dispatch, tokens));
-            return toResults(targets, response.getResponses());
-        } catch (FirebaseMessagingException e) {
-            // 묶음 요청 자체가 실패하면 이번에 보낸 기기 전부에 같은 결과를 남긴다
-            return targets.stream().map(target -> failure(target, e)).toList();
+            List<FcmSendResult> results = fcmClient.sendDispatch(new SendDispatchByFcmTokensRequest(dispatch, tokens));
+            return IntStream.range(0, targets.size())
+                    .mapToObj(i -> toResult(targets.get(i), results.get(i)))
+                    .toList();
         } catch (RuntimeException e) {
             // 여기서 잡지 않으면 묶음이 PROCESSING에 남아 5분마다 같은 예외로 끝없이 다시 꺼내진다.
             // SDK는 네트워크 오류를 FirebaseMessagingException으로 감싸므로 여기 오는 건 다시 보내도 같은 결과라 FAIL로 남긴다.
@@ -86,32 +81,14 @@ public class NotificationDispatchProcessor {
     }
 
     /**
-     * 응답은 보낸 토큰 순서와 같다.
+     * 결과는 보낸 토큰 순서와 같다.
      */
-    private List<DispatchTargetResult> toResults(List<DispatchTargetRow> targets, List<SendResponse> responses) {
-        List<DispatchTargetResult> results = new ArrayList<>(targets.size());
-        for (int i = 0; i < targets.size(); i++) {
-            SendResponse response = responses.get(i);
-            DispatchTargetRow target = targets.get(i);
-            if (response.isSuccessful()) {
-                results.add(new DispatchTargetResult(target.id(), DispatchTargetStatus.SENT, null));
-                continue;
-            }
-            results.add(failure(target, response.getException()));
-        }
-        return results;
-    }
-
-    private DispatchTargetResult failure(DispatchTargetRow target, FirebaseMessagingException e) {
-        DispatchTargetStatus status = FirebaseErrorCode.isRetryable(e) ? DispatchTargetStatus.RETRY : DispatchTargetStatus.FAIL;
-        return new DispatchTargetResult(target.id(), status, errorName(e));
-    }
-
-    private String errorName(FirebaseMessagingException e) {
-        MessagingErrorCode messagingErrorCode = e.getMessagingErrorCode();
-        if (messagingErrorCode != null) {
-            return messagingErrorCode.name();
-        }
-        return e.getErrorCode().name();
+    private DispatchTargetResult toResult(DispatchTargetRow target, FcmSendResult result) {
+        DispatchTargetStatus status = switch (result.outcome()) {
+            case SENT -> DispatchTargetStatus.SENT;
+            case RETRYABLE_FAILURE -> DispatchTargetStatus.RETRY;
+            case PERMANENT_FAILURE -> DispatchTargetStatus.FAIL;
+        };
+        return new DispatchTargetResult(target.id(), status, result.error());
     }
 }
