@@ -75,6 +75,22 @@ public class NotificationDispatchTargetRepository {
         );
     }
 
+    /**
+     * afterId 뒤에 한 번도 보내지 않은 기기(READY)가 있는지. (dispatch_id) 인덱스 안에서 id 범위로 찾는다.
+     */
+    public boolean existsReadyAfter(Long dispatchId, Long afterId) {
+        return !jdbcTemplate.queryForList("""
+                        SELECT id
+                        FROM notification_dispatch_target
+                        WHERE dispatch_id = ?
+                          AND id > ?
+                          AND status = ?
+                        LIMIT 1
+                        """,
+                Long.class, dispatchId, afterId, DispatchTargetStatus.READY.name()
+        ).isEmpty();
+    }
+
     public void updateResults(List<DispatchTargetResult> results, LocalDateTime attemptedAt) {
         Timestamp timestamp = Timestamp.valueOf(attemptedAt);
         jdbcTemplate.batchUpdate("""

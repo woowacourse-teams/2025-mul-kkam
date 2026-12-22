@@ -109,6 +109,29 @@ class NotificationDispatchRecordTest extends ServiceIntegrationTest {
         assertThat(targetTokens(DevicePlatform.ANDROID)).containsExactlyInAnyOrder("t0", "t1", "t2", "t3");
     }
 
+    @DisplayName("처리기가 묶음을 DONE으로 끝낸 뒤 같은 분 청크가 기기를 더 넣으면 묶음을 다시 보낼 차례로 연다")
+    @Test
+    void reopensDoneDispatchWhenChunkAddsTargets() {
+        // given: 회원 0~2의 묶음을 처리기가 다 보내 DONE이 됨
+        for (int i = 0; i < 3; i++) {
+            saveRemindedMember(i);
+        }
+        notificationService.processReminderNotifications(NOW);
+        jdbcTemplate.update("UPDATE notification_dispatch SET status = 'DONE', attempt_count = 1");
+        jdbcTemplate.update("UPDATE notification_dispatch_target SET status = 'SENT'");
+
+        // when: 같은 분 청크가 회원 3을 더 넣음
+        saveRemindedMember(3);
+        notificationService.processReminderNotifications(NOW.plusSeconds(20));
+
+        // then
+        NotificationDispatch reopened = notificationDispatchRepository.findAll().getFirst();
+        assertThat(reopened.getStatus()).isEqualTo(DispatchStatus.WAITING);
+        assertThat(reopened.getAttemptCount()).isZero();
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT token FROM notification_dispatch_target WHERE status = 'READY'", String.class)).containsExactly("t3");
+    }
+
     @DisplayName("발송 기록 저장이 실패하면 그 청크의 알림도 함께 롤백되고, 다른 청크는 알림과 기록이 같이 남는다")
     @Test
     void dispatchRecordFailureRollsBackNotificationsOfThatChunk() {
@@ -132,6 +155,12 @@ class NotificationDispatchRecordTest extends ServiceIntegrationTest {
         List<Long> savedMemberIds = fixture.savedReminderMemberIds();
         assertThat(savedMemberIds).hasSize(3).doesNotContainAnyElementsOf(secondChunkMemberIds);
         assertThat(targetTokens(DevicePlatform.ANDROID)).hasSize(3);
+    }
+
+    private void saveRemindedMember(int index) {
+        Member member = fixture.saveMember(index);
+        reminderScheduleRepository.save(ReminderScheduleFixtureBuilder.withMember(member).schedule(TARGET_TIME).build());
+        deviceRepository.save(DeviceFixtureBuilder.withMember(member).token("t" + index).deviceUuid("u" + index).build());
     }
 
     private List<String> targetTokens(DevicePlatform platform) {

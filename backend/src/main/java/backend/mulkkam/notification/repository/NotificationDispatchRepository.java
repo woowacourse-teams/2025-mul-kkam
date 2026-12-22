@@ -20,11 +20,22 @@ public interface NotificationDispatchRepository extends JpaRepository<Notificati
      */
     String SKIP_LOCKED = "-2";
 
+    /**
+     * 리마인더 청크가 수신자를 넣는 동안 묶음을 잠근다. 처리기가 그 사이에 묶음을 끝내지 못하게 한다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<NotificationDispatch> findBySendMinuteAndTemplateKeyAndPlatform(
             LocalDateTime sendMinute,
             String templateKey,
             DevicePlatform platform
     );
+
+    /**
+     * 처리기가 시도를 끝낼 때 묶음을 잠근다. 수신자를 넣는 중인 청크가 있으면 커밋될 때까지 기다린다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT d FROM NotificationDispatch d WHERE d.id = :id")
+    Optional<NotificationDispatch> findByIdForUpdate(@Param("id") Long id);
 
     /**
      * 보낼 차례가 된 묶음과 PROCESSING에 멈춘 묶음을 잠가서 꺼낸다 (FOR UPDATE SKIP LOCKED).

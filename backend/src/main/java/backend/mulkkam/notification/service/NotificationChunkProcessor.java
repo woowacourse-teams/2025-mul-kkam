@@ -65,11 +65,13 @@ public class NotificationChunkProcessor {
             }
             NotificationDispatch dispatch = getOrCreateDispatch(message, platform, sendTime);
             notificationDispatchTargetRepository.insertIgnoringDuplicates(dispatch.getId(), tokens, batchSize);
+            // 처리기가 앞 청크까지 다 보내고 묶음을 끝냈으면, 이번에 넣은 기기를 보내도록 다시 연다
+            dispatch.reopenIfDone(LocalDateTime.now());
         }
     }
 
     /**
-     * 같은 분·같은 문구·같은 플랫폼 묶음은 UNIQUE라 하나만 생긴다. 첫 청크가 만들고 다음 청크는 이어 쓴다.
+     * 같은 분·같은 문구·같은 플랫폼 묶음은 UNIQUE라 하나만 생긴다. 첫 청크가 만들고 다음 청크는 잠가서 이어 쓴다.
      */
     private NotificationDispatch getOrCreateDispatch(
             ReminderMessage message,

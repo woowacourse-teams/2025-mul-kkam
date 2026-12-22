@@ -51,6 +51,9 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
     private NotificationDispatchTargetRepository notificationDispatchTargetRepository;
 
     @Autowired
+    private NotificationDispatchRecorder notificationDispatchRecorder;
+
+    @Autowired
     private ReminderNotificationChunkFixture fixture;
 
     @Autowired
@@ -219,6 +222,48 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
         assertThat(reload(dispatch).getStatus()).isEqualTo(DispatchStatus.DONE);
     }
 
+    @DisplayName("시도를 끝낼 때 마지막으로 본 기기 뒤에 청크가 넣은 READY 기기가 있으면 DONE 대신 바로 다시 보낼 차례가 된다")
+    @Test
+    void finishAttemptReopensWhenTargetsWereAddedAfterLastSeen() {
+        // given: 처리기가 a까지 보았고, 그 사이 청크가 b를 넣음
+        NotificationDispatch dispatch = saveDispatch("a", "b");
+        jdbcTemplate.update("UPDATE notification_dispatch_target SET status = 'SENT' WHERE token = 'a'");
+        LocalDateTime now = SEND_MINUTE.plusSeconds(30);
+
+        // when
+        NotificationDispatch finished = notificationDispatchRecorder.finishAttempt(dispatch.getId(), 0, idOf("a"), now);
+
+        // then
+        assertThat(finished.getStatus()).isEqualTo(DispatchStatus.WAITING);
+        assertThat(finished.getAttemptCount()).isZero();
+        assertThat(finished.getNextAttemptAt()).isEqualTo(now);
+
+        // when: 다시 꺼내면 b만 보내고 끝남
+        respondWith(Map.of());
+        notificationDispatchProcessor.processDue(now);
+
+        // then
+        ArgumentCaptor<SendDispatchByFcmTokensRequest> requests = ArgumentCaptor.forClass(SendDispatchByFcmTokensRequest.class);
+        verify(fcmClient).sendDispatchAsync(requests.capture());
+        assertThat(requests.getValue().tokens()).containsExactly("b");
+        assertThat(reload(dispatch).getStatus()).isEqualTo(DispatchStatus.DONE);
+    }
+
+    @DisplayName("시도를 끝낼 때 마지막으로 본 기기 뒤에 READY 기기가 없으면 DONE이 된다")
+    @Test
+    void finishAttemptIsDoneWhenNoTargetsAfterLastSeen() {
+        // given
+        NotificationDispatch dispatch = saveDispatch("a", "b");
+        jdbcTemplate.update("UPDATE notification_dispatch_target SET status = 'SENT'");
+
+        // when
+        NotificationDispatch finished = notificationDispatchRecorder.finishAttempt(dispatch.getId(), 0, idOf("b"), SEND_MINUTE);
+
+        // then
+        assertThat(finished.getStatus()).isEqualTo(DispatchStatus.DONE);
+        assertThat(finished.getAttemptCount()).isEqualTo(1);
+    }
+
     @DisplayName("PROCESSING에 5분 넘게 멈춘 묶음은 다시 꺼내 남은 기기에 보내고, 5분이 안 된 묶음은 건드리지 않는다")
     @Test
     void reclaimsStaleProcessingOnly() {
@@ -299,6 +344,11 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
     private String lastErrorOf(String token) {
         return jdbcTemplate.queryForObject(
                 "SELECT last_error FROM notification_dispatch_target WHERE token = ?", String.class, token);
+    }
+
+    private Long idOf(String token) {
+        return jdbcTemplate.queryForObject(
+                "SELECT id FROM notification_dispatch_target WHERE token = ?", Long.class, token);
     }
 
     private LocalDateTime lastAttemptOf(String token) {

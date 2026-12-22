@@ -87,7 +87,7 @@ public class NotificationDispatchProcessor {
         CompletableFuture.allOf(retryCounts.toArray(CompletableFuture[]::new)).join();
         int retryCount = retryCounts.stream().mapToInt(CompletableFuture::join).sum();
         NotificationDispatch finished = notificationDispatchRecorder.finishAttempt(
-                dispatch.getId(), retryCount, LocalDateTime.now()
+                dispatch.getId(), retryCount, afterId, LocalDateTime.now()
         );
         log.info("[DISPATCH ATTEMPT] dispatchId={}, attempt={}, retryCount={}, status={}",
                 finished.getId(), finished.getAttemptCount(), retryCount, finished.getStatus());

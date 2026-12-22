@@ -49,14 +49,18 @@ public class NotificationDispatchRecorder {
 
     /**
      * 묶음 한 번의 시도가 끝나면 DONE 또는 다음 시도 시각으로. 시도 횟수를 다 썼으면 남은 RETRY 기기를 FAIL로 남긴다.
+     * 처리기가 마지막으로 본 기기(lastTargetId) 뒤에 리마인더 청크가 기기를 더 넣었으면 DONE 대신 다시 보낼 차례로 둔다.
      */
     @Transactional
-    public NotificationDispatch finishAttempt(Long dispatchId, int retryCount, LocalDateTime now) {
-        NotificationDispatch dispatch = notificationDispatchRepository.findById(dispatchId)
+    public NotificationDispatch finishAttempt(Long dispatchId, int retryCount, Long lastTargetId, LocalDateTime now) {
+        NotificationDispatch dispatch = notificationDispatchRepository.findByIdForUpdate(dispatchId)
                 .orElseThrow(() -> new CommonException(NOT_FOUND_NOTIFICATION_DISPATCH, "dispatchId=" + dispatchId));
         boolean exhausted = dispatch.finishAttempt(retryCount, now);
         if (exhausted) {
             notificationDispatchTargetRepository.failRemainingRetries(dispatchId);
+        }
+        if (notificationDispatchTargetRepository.existsReadyAfter(dispatchId, lastTargetId)) {
+            dispatch.reopenIfDone(now);
         }
         return dispatch;
     }

@@ -126,6 +126,19 @@ public class NotificationDispatch {
         return false;
     }
 
+    /**
+     * DONE이 된 뒤에 새 기기가 들어온 묶음을 다시 보낼 차례로 되돌린다.
+     * DONE에는 RETRY 기기가 남지 않으므로 시도 횟수는 새로 센다.
+     */
+    public void reopenIfDone(LocalDateTime now) {
+        if (status != DispatchStatus.DONE) {
+            return;
+        }
+        this.status = DispatchStatus.WAITING;
+        this.attemptCount = 0;
+        this.nextAttemptAt = now;
+    }
+
     static Duration backoff(int attemptCount) {
         return BASE_BACKOFF.multipliedBy(1L << (attemptCount - 1));
     }
