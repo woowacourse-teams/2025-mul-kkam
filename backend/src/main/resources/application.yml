@@ -8,6 +8,11 @@ spring:
   profiles:
     include: private
     active: local
+  task:
+    scheduling:
+      pool:
+        # 발송 처리기가 묶음 하나를 다 보낼 때까지 스레드를 쥐고 있어도 매분 리마인더 크론이 밀리지 않게 한다
+        size: 2
   jpa:
     properties:
       hibernate.jdbc.batch_size: 1000
