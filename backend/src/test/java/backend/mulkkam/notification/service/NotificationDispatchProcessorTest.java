@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -23,6 +24,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
@@ -79,7 +83,7 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
         NotificationDispatch done = reload(dispatch);
         assertThat(done.getStatus()).isEqualTo(DispatchStatus.DONE);
         assertThat(done.getAttemptCount()).isEqualTo(1);
-        verify(fcmClient).sendDispatch(new SendDispatchByFcmTokensRequest(
+        verify(fcmClient).sendDispatchAsync(new SendDispatchByFcmTokensRequest(
                 "물 마실 시간!", "지금 이 순간…", Action.GO_HOME, DevicePlatform.ANDROID,
                 List.of("a", "b", "c"), "202612201400-REMIND_1"
         ));
@@ -111,7 +115,7 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
 
         // then
         ArgumentCaptor<SendDispatchByFcmTokensRequest> requests = ArgumentCaptor.forClass(SendDispatchByFcmTokensRequest.class);
-        verify(fcmClient, times(2)).sendDispatch(requests.capture());
+        verify(fcmClient, times(2)).sendDispatchAsync(requests.capture());
         assertThat(requests.getAllValues().get(1).tokens()).containsExactly("b");
         assertThat(statusOf("a", "b", "c")).containsOnly("SENT");
         assertThat(reload(dispatch).getStatus()).isEqualTo(DispatchStatus.DONE);
@@ -144,7 +148,7 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
         NotificationDispatch done = reload(dispatch);
         assertThat(done.getStatus()).isEqualTo(DispatchStatus.DONE);
         assertThat(done.getAttemptCount()).isEqualTo(4);
-        verify(fcmClient, times(4)).sendDispatch(any());
+        verify(fcmClient, times(4)).sendDispatchAsync(any());
     }
 
     @DisplayName("재시도해도 결과가 같은 실패는 바로 FAIL로 남기고 다시 보내지 않는다")
@@ -176,10 +180,43 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
 
         // then
         ArgumentCaptor<SendDispatchByFcmTokensRequest> requests = ArgumentCaptor.forClass(SendDispatchByFcmTokensRequest.class);
-        verify(fcmClient, times(3)).sendDispatch(requests.capture());
+        verify(fcmClient, times(3)).sendDispatchAsync(requests.capture());
         assertThat(requests.getAllValues()).extracting(request -> request.tokens().size()).containsExactly(500, 500, 200);
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM notification_dispatch_target WHERE status = 'SENT'", Integer.class)).isEqualTo(1_200);
+    }
+
+    @DisplayName("응답을 기다리지 않고 다음 500개를 보내되, 응답을 기다리는 multicast는 4개까지만 두고 하나가 끝나야 다음을 보낸다")
+    @Test
+    void sendsWithoutWaitingUpToMaxInFlight() throws Exception {
+        // given
+        NotificationDispatch dispatch = saveDispatch(IntStream.range(0, 2_100).mapToObj(i -> "token-" + i).toArray(String[]::new));
+        List<CompletableFuture<List<FcmSendResult>>> pending = new CopyOnWriteArrayList<>();
+        doAnswer(invocation -> {
+            CompletableFuture<List<FcmSendResult>> future = new CompletableFuture<>();
+            pending.add(future);
+            int size = invocation.<SendDispatchByFcmTokensRequest>getArgument(0).tokens().size();
+            return future.thenApply(ignored -> java.util.Collections.nCopies(size, FcmSendResult.sent()));
+        }).when(fcmClient).sendDispatchAsync(any());
+
+        // when
+        CompletableFuture<Void> processing = CompletableFuture.runAsync(() -> notificationDispatchProcessor.processDue(SEND_MINUTE));
+
+        // then: 응답이 하나도 오지 않아도 4개까지 보내고 멈춤
+        verify(fcmClient, timeout(5_000).times(4)).sendDispatchAsync(any());
+        Thread.sleep(300);
+        verify(fcmClient, times(4)).sendDispatchAsync(any());
+
+        // when: 하나가 끝나면 마지막 100개를 보냄
+        pending.getFirst().complete(List.of());
+
+        // then
+        verify(fcmClient, timeout(5_000).times(5)).sendDispatchAsync(any());
+        pending.forEach(future -> future.complete(List.of()));
+        processing.get(5, TimeUnit.SECONDS);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM notification_dispatch_target WHERE status = 'SENT'", Integer.class)).isEqualTo(2_100);
+        assertThat(reload(dispatch).getStatus()).isEqualTo(DispatchStatus.DONE);
     }
 
     @DisplayName("PROCESSING에 5분 넘게 멈춘 묶음은 다시 꺼내 남은 기기에 보내고, 5분이 안 된 묶음은 건드리지 않는다")
@@ -213,7 +250,7 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
         notificationDispatchProcessor.processDue(SEND_MINUTE.minusSeconds(1));
 
         // then
-        verify(fcmClient, never()).sendDispatch(any());
+        verify(fcmClient, never()).sendDispatchAsync(any());
         assertThat(statusOf("a")).containsOnly("READY");
     }
 
@@ -234,10 +271,11 @@ class NotificationDispatchProcessorTest extends ServiceIntegrationTest {
      * 지정한 토큰만 그 결과로 실패하고 나머지는 성공하는 응답 (보낸 토큰 순서대로)
      */
     private void respondWith(Map<String, FcmSendResult> failures) {
-        doAnswer(invocation -> invocation.<SendDispatchByFcmTokensRequest>getArgument(0).tokens().stream()
-                .map(token -> failures.getOrDefault(token, FcmSendResult.sent()))
-                .toList()
-        ).when(fcmClient).sendDispatch(any());
+        doAnswer(invocation -> CompletableFuture.completedFuture(
+                invocation.<SendDispatchByFcmTokensRequest>getArgument(0).tokens().stream()
+                        .map(token -> failures.getOrDefault(token, FcmSendResult.sent()))
+                        .toList()
+        )).when(fcmClient).sendDispatchAsync(any());
     }
 
     private NotificationDispatch reload(NotificationDispatch dispatch) {

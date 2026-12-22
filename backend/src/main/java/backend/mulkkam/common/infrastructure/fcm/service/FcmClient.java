@@ -8,11 +8,15 @@ import backend.mulkkam.common.infrastructure.fcm.dto.request.SendMessageByFcmTok
 import backend.mulkkam.common.infrastructure.fcm.dto.request.SendMessageByFcmTokensRequest;
 import backend.mulkkam.common.infrastructure.fcm.dto.request.SendMessageByFcmTopicRequest;
 import backend.mulkkam.common.infrastructure.fcm.dto.response.FcmSendResult;
+import com.google.api.core.ApiFutureCallback;
+import com.google.api.core.ApiFutures;
+import com.google.common.util.concurrent.MoreExecutors;
 import com.google.firebase.ErrorCode;
 import com.google.firebase.messaging.*;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -130,10 +134,10 @@ public class FcmClient {
     }
 
     /**
-     * 발송 기록 묶음을 multicast로 보내고 토큰별 결과를 돌려준다 (보낸 토큰 순서와 같음).
+     * 발송 기록 묶음을 multicast로 보내고, 응답이 다 오면 토큰별 결과로 끝나는 future를 바로 돌려준다 (보낸 토큰 순서와 같음).
      * 같은 알림이 다시 가도 기기에서 하나로 보이게 Android tag, iOS apns-collapse-id에 collapseKey를 담는다.
      */
-    public List<FcmSendResult> sendDispatch(SendDispatchByFcmTokensRequest request) {
+    public CompletableFuture<List<FcmSendResult>> sendDispatchAsync(SendDispatchByFcmTokensRequest request) {
         MulticastMessage.Builder builder = multicastMessageBuilder(
                 request.title(),
                 request.body(),
@@ -150,14 +154,28 @@ public class FcmClient {
                             .build())
                     .build());
         }
-        try {
-            return firebaseMessaging.sendEachForMulticast(builder.build()).getResponses().stream()
-                    .map(response -> response.isSuccessful() ? FcmSendResult.sent() : classify(response.getException()))
-                    .toList();
-        } catch (FirebaseMessagingException e) {
-            // 묶음 요청 자체가 실패하면 이번에 보낸 토큰 전부에 같은 결과를 남긴다
-            return Collections.nCopies(request.tokens().size(), classify(e));
-        }
+        CompletableFuture<List<FcmSendResult>> results = new CompletableFuture<>();
+        ApiFutures.addCallback(firebaseMessaging.sendEachForMulticastAsync(builder.build()), new ApiFutureCallback<>() {
+            @Override
+            public void onSuccess(BatchResponse response) {
+                results.complete(response.getResponses().stream()
+                        .map(sendResponse -> sendResponse.isSuccessful()
+                                ? FcmSendResult.sent()
+                                : classify(sendResponse.getException()))
+                        .toList());
+            }
+
+            @Override
+            public void onFailure(Throwable t) {
+                if (t instanceof FirebaseMessagingException e) {
+                    // 묶음 요청 자체가 실패하면 이번에 보낸 토큰 전부에 같은 결과를 남긴다
+                    results.complete(Collections.nCopies(request.tokens().size(), classify(e)));
+                    return;
+                }
+                results.completeExceptionally(t);
+            }
+        }, MoreExecutors.directExecutor());
+        return results;
     }
 
     /**

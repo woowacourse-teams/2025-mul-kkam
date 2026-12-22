@@ -1,6 +1,7 @@
 package backend.mulkkam.common.infrastructure.fcm.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -10,6 +11,7 @@ import backend.mulkkam.common.infrastructure.fcm.domain.Action;
 import backend.mulkkam.common.infrastructure.fcm.dto.request.SendDispatchByFcmTokensRequest;
 import backend.mulkkam.common.infrastructure.fcm.dto.response.FcmSendResult;
 import backend.mulkkam.common.infrastructure.fcm.dto.response.FcmSendResult.Outcome;
+import com.google.api.core.ApiFutures;
 import com.google.firebase.ErrorCode;
 import com.google.firebase.messaging.BatchResponse;
 import com.google.firebase.messaging.FirebaseMessaging;
@@ -18,6 +20,7 @@ import com.google.firebase.messaging.MessagingErrorCode;
 import com.google.firebase.messaging.MulticastMessage;
 import com.google.firebase.messaging.SendResponse;
 import java.util.List;
+import java.util.concurrent.CompletionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -39,12 +42,12 @@ class FcmClientDispatchTest {
             "SENDER_ID_MISMATCH, PERMANENT_FAILURE",
             "UNREGISTERED, PERMANENT_FAILURE"
     })
-    void classify_messagingErrorCode(MessagingErrorCode messagingErrorCode, Outcome expected) throws Exception {
+    void classify_messagingErrorCode(MessagingErrorCode messagingErrorCode, Outcome expected) {
         // given
         respondWith(failed(messagingErrorCode, ErrorCode.UNKNOWN));
 
         // when
-        List<FcmSendResult> results = fcmClient.sendDispatch(request("a"));
+        List<FcmSendResult> results = fcmClient.sendDispatchAsync(request("a")).join();
 
         // then
         assertThat(results).containsExactly(new FcmSendResult(expected, messagingErrorCode.name()));
@@ -60,12 +63,12 @@ class FcmClientDispatchTest {
             "UNKNOWN, PERMANENT_FAILURE",
             "PERMISSION_DENIED, PERMANENT_FAILURE"
     })
-    void classify_platformErrorCode(ErrorCode errorCode, Outcome expected) throws Exception {
+    void classify_platformErrorCode(ErrorCode errorCode, Outcome expected) {
         // given
         respondWith(failed(null, errorCode));
 
         // when
-        List<FcmSendResult> results = fcmClient.sendDispatch(request("a"));
+        List<FcmSendResult> results = fcmClient.sendDispatchAsync(request("a")).join();
 
         // then
         assertThat(results).containsExactly(new FcmSendResult(expected, "UNKNOWN(" + errorCode.name() + ")"));
@@ -73,12 +76,12 @@ class FcmClientDispatchTest {
 
     @DisplayName("토큰별 결과를 보낸 토큰 순서대로 돌려준다")
     @Test
-    void resultsInTokenOrder() throws Exception {
+    void resultsInTokenOrder() {
         // given
         respondWith(succeeded(), failed(MessagingErrorCode.UNREGISTERED, ErrorCode.NOT_FOUND), succeeded());
 
         // when
-        List<FcmSendResult> results = fcmClient.sendDispatch(request("a", "b", "c"));
+        List<FcmSendResult> results = fcmClient.sendDispatchAsync(request("a", "b", "c")).join();
 
         // then
         assertThat(results).containsExactly(
@@ -90,13 +93,14 @@ class FcmClientDispatchTest {
 
     @DisplayName("묶음 요청 자체가 실패하면 보낸 토큰 전부에 같은 결과를 돌려준다")
     @Test
-    void wholeRequestFailure() throws Exception {
+    void wholeRequestFailure() {
         // given
         FirebaseMessagingException e = exception(null, ErrorCode.UNAVAILABLE);
-        when(firebaseMessaging.sendEachForMulticast(any(MulticastMessage.class))).thenThrow(e);
+        when(firebaseMessaging.sendEachForMulticastAsync(any(MulticastMessage.class)))
+                .thenReturn(ApiFutures.immediateFailedFuture(e));
 
         // when
-        List<FcmSendResult> results = fcmClient.sendDispatch(request("a", "b"));
+        List<FcmSendResult> results = fcmClient.sendDispatchAsync(request("a", "b")).join();
 
         // then
         assertThat(results).containsOnly(new FcmSendResult(Outcome.RETRYABLE_FAILURE, "UNKNOWN(UNAVAILABLE)"))
@@ -109,10 +113,25 @@ class FcmClientDispatchTest {
         );
     }
 
-    private void respondWith(SendResponse... responses) throws FirebaseMessagingException {
+    @DisplayName("FCM 예외가 아닌 실패는 결과로 바꾸지 않고 future를 예외로 끝낸다")
+    @Test
+    void nonFirebaseFailureCompletesExceptionally() {
+        // given
+        IllegalStateException e = new IllegalStateException("boom");
+        when(firebaseMessaging.sendEachForMulticastAsync(any(MulticastMessage.class)))
+                .thenReturn(ApiFutures.immediateFailedFuture(e));
+
+        // when & then
+        assertThatThrownBy(() -> fcmClient.sendDispatchAsync(request("a")).join())
+                .isInstanceOf(CompletionException.class)
+                .hasCause(e);
+    }
+
+    private void respondWith(SendResponse... responses) {
         BatchResponse batchResponse = mock(BatchResponse.class);
         when(batchResponse.getResponses()).thenReturn(List.of(responses));
-        when(firebaseMessaging.sendEachForMulticast(any(MulticastMessage.class))).thenReturn(batchResponse);
+        when(firebaseMessaging.sendEachForMulticastAsync(any(MulticastMessage.class)))
+                .thenReturn(ApiFutures.immediateFuture(batchResponse));
     }
 
     private SendResponse succeeded() {

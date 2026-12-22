@@ -28,6 +28,7 @@ public class FirebaseConfig {
             FirebaseOptions options = FirebaseOptions.builder()
                     .setCredentials(GoogleCredentials.fromStream(new ByteArrayInputStream(decoded)))
                     .setProjectId(projectId)
+                    .setThreadManager(new VirtualThreadManager())
                     .build();
             return FirebaseApp.initializeApp(options);
         } else {
